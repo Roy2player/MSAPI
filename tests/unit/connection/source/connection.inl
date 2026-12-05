@@ -21,7 +21,7 @@
  * 2. The first Close records the end timestamp and reason and closes the descriptor exactly once.
  * 3. Send rejects empty requests and counts short writes and EINTR retries while preserving byte progress.
  * 4. Send accounts for partial progress and preserves terminal failure details through Close.
- * 5. Invalid send results count as attempts and contribute zero bytes.
+ * 5. Invalid send results count as attempts, contribute zero bytes, and preserve the first close reason.
  * 6. Statistics start empty, and an addressed snapshot owns its endpoint.
  * 7. Receive counts peeks and EOF as attempts and counts only consumed bytes.
  * 8. Receive counts retries and fatal errors and keeps the first termination details.
@@ -218,6 +218,30 @@ FORCE_INLINE [[nodiscard]] bool Connection()
 		const auto statistics{ connection.GetOnlyStatistics() };
 		RETURN_IF_FALSE(t.Assert(statistics.GetSendCount(), 1, "Statistics count the invalid send attempt"));
 		RETURN_IF_FALSE(t.Assert(statistics.GetSentBytes(), 0, "Invalid send contributes no bytes"));
+		RETURN_IF_FALSE(
+			t.Assert(statistics.GetCloseReason(), CloseReason::SendError, "Invalid send records a send error"));
+		RETURN_IF_FALSE(
+			t.Assert(statistics.GetEndTimestamp() != unsetTimestamp, true, "Invalid send records an end timestamp"));
+	}
+
+	// An in-flight sender can return zero after receive has already recorded a close reason.
+	{
+		int32_t sockets[2]{};
+		RETURN_IF_FALSE(t.Assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets), 0, "Socket pair is created"));
+		MSAPI::Connection connection{ sockets[0] };
+		const MSAPI::Connection peer{ sockets[1] };
+		connection.SetRecv([](int32_t, void*, uint64_t, int32_t) noexcept -> int64_t { return 0; });
+		connection.SetSend([&connection](int32_t, const void*, uint64_t, int32_t) -> int64_t {
+			// Complete the receive before returning from the sender to control the order of the two outcomes.
+			char byte{};
+			(void)connection.Recv(&byte, /*size=*/1, /*flags=*/0);
+			return 0;
+		});
+		RETURN_IF_FALSE(t.Assert(connection.Send("abcd", 4, MSG_NOSIGNAL), false, "Zero return still fails the send"));
+		const auto statistics{ connection.GetOnlyStatistics() };
+		RETURN_IF_FALSE(t.Assert(statistics.GetSendCount(), 1, "Statistics count the in-flight send attempt"));
+		RETURN_IF_FALSE(t.Assert(
+			statistics.GetCloseReason(), CloseReason::ReceiveEnded, "Zero return preserves the receive close reason"));
 	}
 
 	// 6. A statistics snapshot owns its endpoint and retains the original values after the connection closes.

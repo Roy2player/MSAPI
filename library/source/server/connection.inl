@@ -315,6 +315,8 @@ public:
 		FORCE_INLINE [[nodiscard]] bool GetDoReconnection() const noexcept;
 
 		/**************************
+		 * @see Connection::GetStatisticsWithAddress for recommended usage and blocking behavior.
+		 *
 		 * @locking Locks in connection GetStatisticsWithAddress call.
 		 *
 		 * @return Statistics object with IP and port.
@@ -537,16 +539,27 @@ public:
 	FORCE_INLINE void Close(CloseReason reason) noexcept;
 
 	/**************************
-	 * @locking Lock m_recvLock and m_sendLock inside.
+	 * @note Callers should request statistics after the connection closes.
+	 * The call may block during @c Send or @c Recv.
+	 *
+	 * @locking Acquires m_recvLock and then m_sendLock in exclusive mode.
 	 *
 	 * @return Statistics object without IP and port.
 	 *
 	 * @test Yes.
+	 *
+	 * @todo Measure the performance impact of atomic statistics counters on Send and Recv throughput before enabling
+	 * non-blocking statistics retrieval for active connections.
 	 */
 	FORCE_INLINE [[nodiscard]] Statistics GetOnlyStatistics() const noexcept;
 
 	/**************************
-	 * @locking Lock m_recvLock and m_sendLock inside.
+	 * @note Callers should request statistics after the connection closes.
+	 * The call may block during @c Send or @c Recv.
+	 *
+	 * @param data Connection data that supplies the IP address and port.
+	 *
+	 * @locking Acquires m_recvLock and then m_sendLock in exclusive mode.
 	 *
 	 * @return Statistics object with IP and port.
 	 *
@@ -754,13 +767,14 @@ FORCE_INLINE [[nodiscard]] uint64_t Connection::Recv(void* const buffer, const u
 			return 0;
 		}
 
-		if (!m_isUsable.load(std::memory_order_relaxed)) {
-			return 0;
-		}
-
-		const auto error{ errno };
 		++m_failedRecvCount;
+		const auto error{ errno };
 		if (error == EINTR) {
+			if (!m_isUsable.load(std::memory_order_relaxed)) {
+				LOG_DEBUG_NEW("Recv returned EINTR on unusable socket, connection id: {}", m_id);
+				return 0;
+			}
+
 			LOG_DEBUG_NEW("Recv returned EINTR on working socket, connection id: {}", m_id);
 			continue;
 		}
@@ -768,6 +782,12 @@ FORCE_INLINE [[nodiscard]] uint64_t Connection::Recv(void* const buffer, const u
 		if (flags & MSG_PEEK) {
 			// EWOULDBLOCK is the same error as EAGAIN on Linux
 			if (error == EAGAIN || error == EWOULDBLOCK) {
+				if (!m_isUsable.load(std::memory_order_relaxed)) {
+					LOG_DEBUG_NEW(
+						"Non-blocking recv returned EAGAIN/EWOULDBLOCK on unusable socket, connection id: {}", m_id);
+					return 0;
+				}
+
 				LOG_DEBUG_NEW(
 					"Non-blocking recv returned EAGAIN/EWOULDBLOCK on working socket, connection id: {}", m_id);
 				continue;
@@ -779,6 +799,7 @@ FORCE_INLINE [[nodiscard]] uint64_t Connection::Recv(void* const buffer, const u
 			m_closeReason = CloseReason::ReceiveError;
 			m_endTimestamp = Timer{};
 		}
+
 		LOG_ERROR_NEW(
 			"Recv returned unrecoverable error №{}: {}, connection id: {}", error, std::strerror(error), m_id);
 		return 0;
@@ -827,7 +848,11 @@ FORCE_INLINE [[nodiscard]] bool Connection::Send(const void* const buffer, const
 		}
 
 		if (result == 0) {
-			m_isUsable.store(false, std::memory_order_release);
+			const auto isStillUsable{ m_isUsable.exchange(false, std::memory_order_relaxed) };
+			if (isStillUsable) {
+				m_closeReason = CloseReason::SendError;
+				m_endTimestamp = Timer{};
+			}
 			LOG_DEBUG_NEW("Send returns zero, connection id: {}", m_id);
 			return false;
 		}
