@@ -76,18 +76,15 @@ public:
 	 */
 	class Statistics {
 	private:
-		const Timer m_startTimestamp;
-		const Timer m_endTimestamp;
-		const uint64_t m_id;
-		const uint64_t m_recvCount;
-		const uint64_t m_recvBytes;
-		const uint64_t m_failedRecvCount;
-		const uint64_t m_sendCount;
-		const uint64_t m_sentBytes;
-		const uint64_t m_failedSendCount;
-		const SString<16> m_ipStr;
-		const uint16_t m_port;
-		const CloseReason m_closeReason;
+		const Timer m_startTimestamp{ 0, 0 };
+		const Timer m_endTimestamp{ 0, 0 };
+		const uint64_t m_recvCount{};
+		const uint64_t m_recvBytes{};
+		const uint64_t m_failedRecvCount{};
+		const uint64_t m_sendCount{};
+		const uint64_t m_sentBytes{};
+		const uint64_t m_failedSendCount{};
+		const CloseReason m_closeReason{};
 
 	public:
 		/**************************
@@ -95,22 +92,26 @@ public:
 		 *
 		 * @param startTimestamp Establishing timestamp.
 		 * @param endTimestamp Disabling timestamp.
-		 * @param id Connection id.
 		 * @param recvCount Number of recv operations.
 		 * @param recvBytes Number of recv bytes.
 		 * @param failedRecvCount Number of failed recv operations.
 		 * @param sendCount Number of send operations.
 		 * @param sentBytes Number of sent bytes.
 		 * @param failedSendCount Number of failed send operations.
-		 * @param ipStr IP address as string.
-		 * @param port Port number.
 		 * @param closeReason Reason for connection closure.
 		 *
 		 * @test Yes.
 		 */
-		FORCE_INLINE explicit Statistics(Timer startTimestamp, Timer endTimestamp, uint64_t id, uint64_t recvCount,
+		FORCE_INLINE explicit Statistics(Timer startTimestamp, Timer endTimestamp, uint64_t recvCount,
 			uint64_t recvBytes, uint64_t failedRecvCount, uint64_t sendCount, uint64_t sentBytes,
-			uint64_t failedSendCount, SString<16> ipStr, uint16_t port, CloseReason closeReason) noexcept;
+			uint64_t failedSendCount, CloseReason closeReason) noexcept;
+
+		/**************************
+		 * @brief Constructs an empty statistics object.
+		 *
+		 * @test Yes.
+		 */
+		FORCE_INLINE Statistics() noexcept = default;
 
 		Statistics(const Statistics&) = delete;
 		FORCE_INLINE Statistics(Statistics&&) noexcept = default;
@@ -130,13 +131,6 @@ public:
 		 * @test Yes.
 		 */
 		FORCE_INLINE [[nodiscard]] Timer GetEndTimestamp() const noexcept;
-
-		/**************************
-		 * @return Connection id.
-		 *
-		 * @test Yes.
-		 */
-		FORCE_INLINE [[nodiscard]] uint64_t GetId() const noexcept;
 
 		/**************************
 		 * @return Number of receive attempts, including retries and peeks.
@@ -181,27 +175,18 @@ public:
 		FORCE_INLINE [[nodiscard]] uint64_t GetFailedSendCount() const noexcept;
 
 		/**************************
-		 * @note The returned view remains valid for the lifetime of this Statistics object.
-		 *
-		 * @return Connection IP address in text form.
-		 *
-		 * @test Yes.
-		 */
-		FORCE_INLINE [[nodiscard]] std::string_view GetIpStr() const noexcept;
-
-		/**************************
-		 * @return Connection port number.
-		 *
-		 * @test Yes.
-		 */
-		FORCE_INLINE [[nodiscard]] uint16_t GetPort() const noexcept;
-
-		/**************************
 		 * @return Recorded reason for closing the connection.
 		 *
 		 * @test Yes.
 		 */
 		FORCE_INLINE [[nodiscard]] CloseReason GetCloseReason() const noexcept;
+
+		/**************************
+		 * @return True if the statistics object is empty, false otherwise.
+		 *
+		 * @test Yes.
+		 */
+		FORCE_INLINE [[nodiscard]] bool Empty() const noexcept;
 	};
 
 	/**************************
@@ -313,17 +298,6 @@ public:
 		 * @test Yes.
 		 */
 		FORCE_INLINE [[nodiscard]] bool GetDoReconnection() const noexcept;
-
-		/**************************
-		 * @see Connection::GetStatisticsWithAddress for recommended usage and blocking behavior.
-		 *
-		 * @locking Locks in connection GetStatisticsWithAddress call.
-		 *
-		 * @return Statistics object with IP and port.
-		 *
-		 * @test Yes.
-		 */
-		FORCE_INLINE [[nodiscard]] Statistics GetStatisticsWithAddress() const noexcept;
 
 	private:
 		/**************************
@@ -514,7 +488,7 @@ public:
 	 *
 	 * @return Id of connection.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] uint64_t GetId() const noexcept;
 
@@ -539,33 +513,21 @@ public:
 	FORCE_INLINE void Close(CloseReason reason) noexcept;
 
 	/**************************
-	 * @note Callers should request statistics after the connection closes.
-	 * The call may block during @c Send or @c Recv.
+	 * @note Callers should read statistics directly from the connection on its receive thread, from a receive handler
+	 * after @c Recv returns or from a disconnect callback after the receive loop ends.
 	 *
-	 * @locking Acquires m_recvLock and then m_sendLock in exclusive mode.
+	 * @locking Tries to acquire m_recvLock in exclusive mode without waiting. On success, acquires m_sendLock in
+	 * exclusive mode and may wait for an in-progress @c Send.
 	 *
-	 * @return Statistics object without IP and port.
+	 * @return A connection statistics snapshot if the receive lock is acquired, or an empty statistics object if
+	 * the receive lock is held.
 	 *
 	 * @test Yes.
 	 *
 	 * @todo Measure the performance impact of atomic statistics counters on Send and Recv throughput before enabling
-	 * non-blocking statistics retrieval for active connections.
+	 * non-blocking statistics retrieval during active I/O.
 	 */
-	FORCE_INLINE [[nodiscard]] Statistics GetOnlyStatistics() const noexcept;
-
-	/**************************
-	 * @note Callers should request statistics after the connection closes.
-	 * The call may block during @c Send or @c Recv.
-	 *
-	 * @param data Connection data that supplies the IP address and port.
-	 *
-	 * @locking Acquires m_recvLock and then m_sendLock in exclusive mode.
-	 *
-	 * @return Statistics object with IP and port.
-	 *
-	 * @test Yes.
-	 */
-	FORCE_INLINE [[nodiscard]] Statistics GetStatisticsWithAddress(const Data& data) const noexcept;
+	FORCE_INLINE [[nodiscard]] Statistics GetStatistics() const noexcept;
 
 	/**************************
 	 * @locking Is not required.
@@ -596,21 +558,17 @@ Definitions
 Connection::Statistics
 ---------------------------------------------------------------------------------*/
 
-FORCE_INLINE Connection::Statistics::Statistics(const Timer startTimestamp, const Timer endTimestamp, const uint64_t id,
+FORCE_INLINE Connection::Statistics::Statistics(const Timer startTimestamp, const Timer endTimestamp,
 	const uint64_t recvCount, const uint64_t recvBytes, const uint64_t failedRecvCount, const uint64_t sendCount,
-	const uint64_t sentBytes, const uint64_t failedSendCount, const SString<16> ipStr, const uint16_t port,
-	const CloseReason closeReason) noexcept
+	const uint64_t sentBytes, const uint64_t failedSendCount, const CloseReason closeReason) noexcept
 	: m_startTimestamp{ startTimestamp }
 	, m_endTimestamp{ endTimestamp }
-	, m_id{ id }
 	, m_recvCount{ recvCount }
 	, m_recvBytes{ recvBytes }
 	, m_failedRecvCount{ failedRecvCount }
 	, m_sendCount{ sendCount }
 	, m_sentBytes{ sentBytes }
 	, m_failedSendCount{ failedSendCount }
-	, m_ipStr{ ipStr }
-	, m_port{ port }
 	, m_closeReason{ closeReason }
 {
 }
@@ -618,8 +576,6 @@ FORCE_INLINE Connection::Statistics::Statistics(const Timer startTimestamp, cons
 FORCE_INLINE [[nodiscard]] Timer Connection::Statistics::GetStartTimestamp() const noexcept { return m_startTimestamp; }
 
 FORCE_INLINE [[nodiscard]] Timer Connection::Statistics::GetEndTimestamp() const noexcept { return m_endTimestamp; }
-
-FORCE_INLINE [[nodiscard]] uint64_t Connection::Statistics::GetId() const noexcept { return m_id; }
 
 FORCE_INLINE [[nodiscard]] uint64_t Connection::Statistics::GetRecvCount() const noexcept { return m_recvCount; }
 
@@ -639,14 +595,12 @@ FORCE_INLINE [[nodiscard]] uint64_t Connection::Statistics::GetFailedSendCount()
 	return m_failedSendCount;
 }
 
-FORCE_INLINE [[nodiscard]] std::string_view Connection::Statistics::GetIpStr() const noexcept { return m_ipStr.Get(); }
-
-FORCE_INLINE [[nodiscard]] uint16_t Connection::Statistics::GetPort() const noexcept { return m_port; }
-
 FORCE_INLINE [[nodiscard]] Connection::CloseReason Connection::Statistics::GetCloseReason() const noexcept
 {
 	return m_closeReason;
 }
+
+FORCE_INLINE [[nodiscard]] bool Connection::Statistics::Empty() const noexcept { return m_startTimestamp.Empty(); }
 
 /*---------------------------------------------------------------------------------
 Connection::Data
@@ -700,11 +654,6 @@ FORCE_INLINE [[nodiscard]] uint16_t Connection::Data::GetPort() const noexcept {
 FORCE_INLINE [[nodiscard]] Connection::Type Connection::Data::GetType() const noexcept { return m_type; }
 
 FORCE_INLINE [[nodiscard]] bool Connection::Data::GetDoReconnection() const noexcept { return m_doReconnection; }
-
-FORCE_INLINE [[nodiscard]] Connection::Statistics Connection::Data::GetStatisticsWithAddress() const noexcept
-{
-	return m_connection->GetStatisticsWithAddress(*this);
-}
 
 FORCE_INLINE [[nodiscard]] void* Connection::Data::Trampoline(void* data) noexcept
 {
@@ -913,26 +862,17 @@ FORCE_INLINE [[nodiscard]] bool Connection::IsActive() const noexcept
 	return !m_isClosed.load(std::memory_order_relaxed) && m_isUsable.load(std::memory_order_relaxed);
 }
 
-FORCE_INLINE [[nodiscard]] Connection::Statistics Connection::GetOnlyStatistics() const noexcept
+FORCE_INLINE [[nodiscard]] Connection::Statistics Connection::GetStatistics() const noexcept
 {
-	const Lock::Atomic::Guard _{ m_recvLock };
+	const Lock::Atomic::TryGuard recvLock{ m_recvLock };
+	if (!recvLock.OwnsLock()) {
+		return Statistics{};
+	}
+
 	const Lock::Atomic::Guard _{ m_sendLock };
 
-	return Statistics{ m_startTimestamp, m_endTimestamp, m_id, m_recvCount, m_recvBytes, m_failedRecvCount, m_sendCount,
-		m_sentBytes, m_failedSendCount, SString<16>{}, /*port=*/0, m_closeReason };
-}
-
-FORCE_INLINE [[nodiscard]] Connection::Statistics Connection::GetStatisticsWithAddress(
-	const Connection::Data& data) const noexcept
-{
-	const Lock::Atomic::Guard _{ m_recvLock };
-	const Lock::Atomic::Guard _{ m_sendLock };
-
-	SString<16> ipStr{};
-	(void)ipStr.Copy(data.GetIpStr());
-
-	return Statistics{ m_startTimestamp, m_endTimestamp, m_id, m_recvCount, m_recvBytes, m_failedRecvCount, m_sendCount,
-		m_sentBytes, m_failedSendCount, ipStr, data.GetPort(), m_closeReason };
+	return Statistics{ m_startTimestamp, m_endTimestamp, m_recvCount, m_recvBytes, m_failedRecvCount, m_sendCount,
+		m_sentBytes, m_failedSendCount, m_closeReason };
 }
 
 FORCE_INLINE void Connection::Close(const CloseReason reason) noexcept

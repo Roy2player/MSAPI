@@ -22,7 +22,7 @@
  * 3. Send rejects empty requests and counts short writes and EINTR retries while preserving byte progress.
  * 4. Send accounts for partial progress and preserves terminal failure details through Close.
  * 5. Invalid send results count as attempts, contribute zero bytes, and preserve the first close reason.
- * 6. Statistics start empty, and an addressed snapshot owns its endpoint.
+ * 6. Statistics are available between receives and after disconnect. A busy receive lock yields an empty snapshot.
  * 7. Receive counts peeks and EOF as attempts and counts only consumed bytes.
  * 8. Receive counts retries and fatal errors and keeps the first termination details.
  * 9. Close reasons convert to their names at compile time, with an unknown-value fallback at runtime.
@@ -91,13 +91,13 @@ FORCE_INLINE [[nodiscard]] bool Connection()
 		connection->Close(CloseReason::ServerStopped);
 		RETURN_IF_FALSE(t.Assert(connection->IsActive(), false, "Close marks connection as inactive"));
 		RETURN_IF_FALSE(t.Assert(fcntl(sockets[0], F_GETFD) == -1 && errno == EBADF, true, "Close closes descriptor"));
-		const auto closed{ connection->GetOnlyStatistics() };
+		const auto closed{ connection->GetStatistics() };
 		RETURN_IF_FALSE(t.Assert(closed.GetCloseReason(), CloseReason::ServerStopped, "Close records supplied reason"));
 		RETURN_IF_FALSE(t.Assert(closed.GetEndTimestamp() != unsetTimestamp, true, "Close records end timestamp"));
 
 		connection->Close(CloseReason::Normal);
 		RETURN_IF_FALSE(t.Assert(connection->IsActive(), false, "Repeated Close preserves inactive state"));
-		const auto repeatedClose{ connection->GetOnlyStatistics() };
+		const auto repeatedClose{ connection->GetStatistics() };
 		RETURN_IF_FALSE(
 			t.Assert(repeatedClose.GetCloseReason(), closed.GetCloseReason(), "First close reason is kept"));
 		RETURN_IF_FALSE(t.Assert(
@@ -140,7 +140,7 @@ FORCE_INLINE [[nodiscard]] bool Connection()
 		RETURN_IF_FALSE(t.Assert(
 			connection.Send(payload.data(), /*size=*/0, MSG_NOSIGNAL), false, "Send rejects an empty request"));
 		RETURN_IF_FALSE(t.Assert(attempts, 0, "An empty request never calls the sender"));
-		const auto afterEmptySend{ connection.GetOnlyStatistics() };
+		const auto afterEmptySend{ connection.GetStatistics() };
 		RETURN_IF_FALSE(
 			t.Assert(afterEmptySend.GetSendCount(), 0, "An empty request leaves the attempt count unchanged"));
 		RETURN_IF_FALSE(t.Assert(afterEmptySend.GetSentBytes(), 0, "An empty request leaves the byte count unchanged"));
@@ -154,7 +154,7 @@ FORCE_INLINE [[nodiscard]] bool Connection()
 		RETURN_IF_FALSE(t.Assert(attempts, uint64_t{ 4 }, "EINTR retries remaining bytes"));
 		RETURN_IF_FALSE(t.Assert(argumentsCorrect, true, "Every attempt receives correct buffer, size and flags"));
 		RETURN_IF_FALSE(t.Assert(connection.IsActive(), true, "Successful sends preserve active state"));
-		const auto statistics{ connection.GetOnlyStatistics() };
+		const auto statistics{ connection.GetStatistics() };
 		RETURN_IF_FALSE(t.Assert(statistics.GetSendCount(), attempts, "Statistics include all send attempts"));
 		RETURN_IF_FALSE(t.Assert(statistics.GetSentBytes(), payload.size(), "Statistics include only bytes sent"));
 		RETURN_IF_FALSE(
@@ -183,7 +183,7 @@ FORCE_INLINE [[nodiscard]] bool Connection()
 		RETURN_IF_FALSE(t.Assert(connection.Send("abcd", 4, MSG_NOSIGNAL), false, "Failed sender is inactive"));
 		RETURN_IF_FALSE(t.Assert(attempts, uint64_t{ 2 }, "Inactive sender is not called again"));
 		RETURN_IF_FALSE(t.Assert(fcntl(sockets[0], F_GETFD) != -1, true, "Failed connection retains its descriptor"));
-		const auto failed{ connection.GetOnlyStatistics() };
+		const auto failed{ connection.GetStatistics() };
 		RETURN_IF_FALSE(t.Assert(failed.GetSendCount(), 2, "Statistics count attempts before send failure"));
 		RETURN_IF_FALSE(t.Assert(failed.GetSentBytes(), 2, "Statistics preserve partial send progress"));
 		RETURN_IF_FALSE(t.Assert(failed.GetFailedSendCount(), 1, "Statistics count the failed send attempt"));
@@ -193,7 +193,7 @@ FORCE_INLINE [[nodiscard]] bool Connection()
 
 		connection.Close(CloseReason::Normal);
 		RETURN_IF_FALSE(t.Assert(connection.IsActive(), false, "Close preserves failed connection's inactive state"));
-		const auto closed{ connection.GetOnlyStatistics() };
+		const auto closed{ connection.GetStatistics() };
 		RETURN_IF_FALSE(
 			t.Assert(closed.GetCloseReason(), failed.GetCloseReason(), "Close preserves send failure reason"));
 		RETURN_IF_FALSE(t.Assert(
@@ -215,7 +215,7 @@ FORCE_INLINE [[nodiscard]] bool Connection()
 		RETURN_IF_FALSE(t.Assert(connection.IsActive(), false, "Invalid count marks connection as inactive"));
 		RETURN_IF_FALSE(t.Assert(connection.Send("abcd", 4, MSG_NOSIGNAL), false, "Invalid sender is inactive"));
 		RETURN_IF_FALSE(t.Assert(attempts, uint64_t{ 1 }, "Invalid sender is not called again"));
-		const auto statistics{ connection.GetOnlyStatistics() };
+		const auto statistics{ connection.GetStatistics() };
 		RETURN_IF_FALSE(t.Assert(statistics.GetSendCount(), 1, "Statistics count the invalid send attempt"));
 		RETURN_IF_FALSE(t.Assert(statistics.GetSentBytes(), 0, "Invalid send contributes no bytes"));
 		RETURN_IF_FALSE(
@@ -238,25 +238,24 @@ FORCE_INLINE [[nodiscard]] bool Connection()
 			return 0;
 		});
 		RETURN_IF_FALSE(t.Assert(connection.Send("abcd", 4, MSG_NOSIGNAL), false, "Zero return still fails the send"));
-		const auto statistics{ connection.GetOnlyStatistics() };
+		const auto statistics{ connection.GetStatistics() };
 		RETURN_IF_FALSE(t.Assert(statistics.GetSendCount(), 1, "Statistics count the in-flight send attempt"));
 		RETURN_IF_FALSE(t.Assert(
 			statistics.GetCloseReason(), CloseReason::ReceiveEnded, "Zero return preserves the receive close reason"));
 	}
 
-	// 6. A statistics snapshot owns its endpoint and retains the original values after the connection closes.
+	// 6. A snapshot is empty only while the receive lock is held and retains its values after closure.
 	{
 		int32_t sockets[2]{};
 		RETURN_IF_FALSE(t.Assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets), 0, "Socket pair is created"));
 		const MSAPI::Connection peer{ sockets[1] };
 		constexpr uint64_t id{ 42 };
-		constexpr std::string_view ip{ "192.0.2.1" };
-		constexpr uint16_t port{ 4242 };
 		const Timer beforeConstruction{};
-		auto connection{ std::make_unique<MSAPI::Connection>(id, sockets[0]) };
+		MSAPI::Connection connection{ id, sockets[0] };
 		const Timer afterConstruction{};
-		const auto initial{ connection->GetOnlyStatistics() };
-		RETURN_IF_FALSE(t.Assert(initial.GetId(), id, "Statistics capture the connection ID"));
+		RETURN_IF_FALSE(t.Assert(connection.GetId(), id, "Connection exposes the supplied ID"));
+		const auto initial{ connection.GetStatistics() };
+		RETURN_IF_FALSE(t.Assert(initial.Empty(), false, "A snapshot with zero counters is available"));
 		const auto startTimestamp{ initial.GetStartTimestamp() };
 		RETURN_IF_FALSE(t.Assert(beforeConstruction <= startTimestamp && startTimestamp <= afterConstruction, true,
 			"Start timestamp is recorded at construction"));
@@ -268,22 +267,25 @@ FORCE_INLINE [[nodiscard]] bool Connection()
 		RETURN_IF_FALSE(t.Assert(initial.GetSendCount(), 0, "Initial send attempts are zero"));
 		RETURN_IF_FALSE(t.Assert(initial.GetSentBytes(), 0, "Initial sent bytes are zero"));
 		RETURN_IF_FALSE(t.Assert(initial.GetFailedSendCount(), 0, "Initial send failures are zero"));
-		RETURN_IF_FALSE(
-			t.Assert(initial.GetIpStr(), std::string_view{}, "Unaddressed snapshot has an empty IP address"));
-		RETURN_IF_FALSE(t.Assert(initial.GetPort(), 0, "Unaddressed snapshot has port zero"));
 
-		SString<16> ipStr{};
-		RETURN_IF_FALSE(t.Assert(ipStr.Copy(ip), true, "IP address fits in endpoint storage"));
-		const auto addressed{ [&connection, &ipStr] {
-			const MSAPI::Connection::Data data{ std::move(connection), std::move(ipStr), /*ip=*/0xc0000201, port,
-				MSAPI::Connection::Type::Income, /*doReconnection=*/false };
-			return data.GetStatisticsWithAddress();
-		}() };
-		RETURN_IF_FALSE(t.Assert(addressed.GetIpStr(), ip, "Addressed snapshot retains IP after Data is destroyed"));
-		RETURN_IF_FALSE(t.Assert(addressed.GetPort(), port, "Addressed snapshot retains port after Data is destroyed"));
-		RETURN_IF_FALSE(t.Assert(addressed.GetId(), initial.GetId(), "Addressed snapshot retains the same ID"));
+		bool emptyDuringReceive{};
+		connection.SetRecv([&connection, &emptyDuringReceive](int32_t, void* buffer, uint64_t, int32_t) -> int64_t {
+			// Recv holds its receive lock while calling the injected receiver.
+			emptyDuringReceive = connection.GetStatistics().Empty();
+			*static_cast<char*>(buffer) = 'a';
+			return 1;
+		});
+		char byte{};
+		RETURN_IF_FALSE(t.Assert(connection.Recv(&byte, /*size=*/1, /*flags=*/0), 1, "Receive completes"));
+		RETURN_IF_FALSE(t.Assert(emptyDuringReceive, true, "A held receive lock yields an empty snapshot"));
+		const auto received{ connection.GetStatistics() };
+		RETURN_IF_FALSE(t.Assert(received.Empty(), false, "A snapshot is available after receive returns"));
+		RETURN_IF_FALSE(t.Assert(received.GetRecvCount(), 1, "Snapshot counts the completed receive"));
+		RETURN_IF_FALSE(t.Assert(received.GetRecvBytes(), 1, "Snapshot includes the received byte"));
+
+		connection.Close(CloseReason::Normal);
 		RETURN_IF_FALSE(t.Assert(
-			addressed.GetEndTimestamp() == unsetTimestamp, true, "Later closure cannot change an earlier snapshot"));
+			initial.GetEndTimestamp() == unsetTimestamp, true, "Later closure cannot change an earlier snapshot"));
 	}
 
 	// 7. Peeking counts an attempt without consuming bytes, and EOF sets the close reason without counting a failure.
@@ -292,12 +294,12 @@ FORCE_INLINE [[nodiscard]] bool Connection()
 		RETURN_IF_FALSE(t.Assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets), 0, "Socket pair is created"));
 		MSAPI::Connection connection{ sockets[0] };
 		MSAPI::Connection peer{ sockets[1] };
-		const auto startTimestamp{ connection.GetOnlyStatistics().GetStartTimestamp() };
+		const auto startTimestamp{ connection.GetStatistics().GetStartTimestamp() };
 		constexpr std::string_view payload{ "abc" };
 		RETURN_IF_FALSE(t.Assert(peer.Send(payload.data(), payload.size(), MSG_NOSIGNAL), true, "Peer sends payload"));
 		char buffer[3]{};
 		RETURN_IF_FALSE(t.Assert(connection.Recv(buffer, sizeof(buffer), MSG_PEEK), payload.size(), "Receive peeks"));
-		const auto peeked{ connection.GetOnlyStatistics() };
+		const auto peeked{ connection.GetStatistics() };
 		RETURN_IF_FALSE(t.Assert(peeked.GetRecvCount(), 1, "Statistics count the peek attempt"));
 		RETURN_IF_FALSE(t.Assert(peeked.GetRecvBytes(), 0, "Peeked bytes are excluded"));
 		RETURN_IF_FALSE(
@@ -308,7 +310,8 @@ FORCE_INLINE [[nodiscard]] bool Connection()
 		RETURN_IF_FALSE(t.Assert(connection.Recv(buffer, sizeof(buffer), /*flags=*/0), 0, "Peer closure returns EOF"));
 		RETURN_IF_FALSE(
 			t.Assert(connection.Recv(buffer, sizeof(buffer), /*flags=*/0), 0, "Inactive receiver returns zero"));
-		const auto ended{ connection.GetOnlyStatistics() };
+		const auto ended{ connection.GetStatistics() };
+		RETURN_IF_FALSE(t.Assert(ended.Empty(), false, "A snapshot is available after peer EOF"));
 		RETURN_IF_FALSE(t.Assert(ended.GetRecvCount(), 3, "Statistics count the peek, read and EOF attempts"));
 		RETURN_IF_FALSE(t.Assert(ended.GetRecvBytes(), payload.size(), "Statistics count each consumed byte once"));
 		RETURN_IF_FALSE(t.Assert(ended.GetFailedRecvCount(), 0, "Orderly EOF is not a failed receive"));
@@ -338,14 +341,14 @@ FORCE_INLINE [[nodiscard]] bool Connection()
 		});
 		char byte{};
 		RETURN_IF_FALSE(t.Assert(connection.Recv(&byte, 1, MSG_PEEK), 1, "Peek retries EINTR and EAGAIN"));
-		const auto retried{ connection.GetOnlyStatistics() };
+		const auto retried{ connection.GetStatistics() };
 		RETURN_IF_FALSE(t.Assert(retried.GetRecvCount(), 3, "Statistics include receive retries"));
 		RETURN_IF_FALSE(t.Assert(retried.GetFailedRecvCount(), 2, "Statistics include both retryable receive errors"));
 		RETURN_IF_FALSE(t.Assert(retried.GetRecvBytes(), 0, "Retrying a peek does not count bytes"));
 		RETURN_IF_FALSE(t.Assert(retried.GetCloseReason(), CloseReason::Undefined, "Retries leave close reason unset"));
 
 		RETURN_IF_FALSE(t.Assert(connection.Recv(&byte, 1, /*flags=*/0), 0, "Fatal receive error returns zero"));
-		const auto failed{ connection.GetOnlyStatistics() };
+		const auto failed{ connection.GetStatistics() };
 		RETURN_IF_FALSE(t.Assert(failed.GetRecvCount(), 4, "Statistics count the terminal receive attempt"));
 		RETURN_IF_FALSE(t.Assert(failed.GetFailedRecvCount(), 3, "Statistics include the terminal receive error"));
 		RETURN_IF_FALSE(
@@ -354,7 +357,7 @@ FORCE_INLINE [[nodiscard]] bool Connection()
 			t.Assert(failed.GetEndTimestamp() != unsetTimestamp, true, "Failed receive records end timestamp"));
 
 		connection.Close(CloseReason::Normal);
-		const auto closed{ connection.GetOnlyStatistics() };
+		const auto closed{ connection.GetStatistics() };
 		RETURN_IF_FALSE(
 			t.Assert(closed.GetCloseReason(), failed.GetCloseReason(), "Close preserves receive failure reason"));
 		RETURN_IF_FALSE(t.Assert(
