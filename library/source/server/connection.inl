@@ -514,10 +514,10 @@ public:
 
 	/**************************
 	 * @note Callers should read statistics directly from the connection on its receive thread, from a receive handler
-	 * after @c Recv returns or from a disconnect callback after the receive loop ends.
+	 * after Recv returns or from a disconnect callback after the receive loop ends.
 	 *
 	 * @locking Tries to acquire m_recvLock in exclusive mode without waiting. On success, acquires m_sendLock in
-	 * exclusive mode and may wait for an in-progress @c Send.
+	 * exclusive mode and may wait for an in-progress Send.
 	 *
 	 * @return A connection statistics snapshot if the receive lock is acquired, or an empty statistics object if
 	 * the receive lock is held.
