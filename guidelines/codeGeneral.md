@@ -19,6 +19,18 @@ This section is the authoritative severity model for MSAPI Engineering Guideline
 - MSAPI code must make its behavior explicit to the engineer reading it.
 - Important behavior, assumptions, invariants, and intentional trade-offs must be evident from the code or its documentation, without guessing argument meanings, relying on hidden defaults, or investigating unrelated implementation details.
 - Code must use meaningful identifiers, explicit arguments, appropriately strong types and enumerations, named constants, and comments as needed to explain information it does not readily convey. See [Function arguments and literal values](codeSyntax.md#function-arguments-and-literal-values) and [Comments](codeSyntax.md#comments).
+- The result of a nontrivial expression should be stored in a local variable with a name that describes the result, even when it is used only once. Declare the variable near its first use and keep it in the smallest practical scope.
+
+A local block can limit the scope of `closeReason` to the calculation and the call.
+
+```cpp
+{
+    const auto closeReason{ m_state.load(std::memory_order_acquire) == State::Stopping
+            ? Connection::CloseReason::ServerStopped
+            : Connection::CloseReason::Normal };
+    connection.Close(closeReason);
+}
+```
 
 ## Obvious caller check rule
 

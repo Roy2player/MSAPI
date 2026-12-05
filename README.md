@@ -36,7 +36,7 @@ See [CMakeListsCommonOptions.txt](library/build/CMakeListsCommonOptions.txt) for
 - [**Server:**](library/source/server/server.inl) Asynchronous communication ability provider with independent connections lifecycle management.
 - [**Application:**](library/source/server/application.h) Provides customization ability via parameters and current-state model to manage application behavior.
 - [**Authorization:**](library/source/server/authorization.inl) Generic asynchronous account management and authentication.
-- [**Connection:**](library/source/server/connection.inl) Asynchronous connection wrapper, contains related data and allows to change functional behavior.
+- [**Connection:**](library/source/server/connection.inl) Asynchronous connection wrapper with statistics. Allows to change functional behavior.
 - [**Recv buffer:**](library/source/server/recvBuffer.inl) Recv buffer manager for particular connection.
 
 ### [Protocols](library/source/protocol/)

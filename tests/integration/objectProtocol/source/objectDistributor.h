@@ -66,7 +66,7 @@ public:
 			return;
 		}
 
-		connectionData->GetConnection().Close();
+		connectionData->GetConnection().Close(MSAPI::Connection::CloseReason::Normal);
 	}
 
 	FORCE_INLINE [[nodiscard]] uint64_t GetUnhandledActions() const noexcept

@@ -647,7 +647,7 @@ const std::string& Data::GetCodeText() const noexcept { return m_codeText; }
 	const auto sent{ connection.Send(response.data(), response.size(), MSG_CONFIRM | MSG_NOSIGNAL) };
 
 	if (closeConnection) {
-		connection.Close();
+		connection.Close(MSAPI::Connection::CloseReason::Normal);
 	}
 
 	return sent;
@@ -1373,10 +1373,10 @@ void Redirector::HandleConnection(Worker& worker) noexcept
 	// Close and clear together so Stop cannot use a descriptor that another pthread has already reused.
 	const MSAPI::Lock::Atomic::Guard _{ m_workersLock };
 	if (connectionData != nullptr) {
-		connectionData->GetConnection().Close();
+		connectionData->GetConnection().Close(MSAPI::Connection::CloseReason::Normal);
 	}
 	else if (connection != nullptr) {
-		connection->Close();
+		connection->Close(MSAPI::Connection::CloseReason::Normal);
 	}
 	else {
 		(void)shutdown(socket, SHUT_RDWR);
