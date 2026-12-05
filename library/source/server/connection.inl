@@ -378,6 +378,7 @@ private:
 	CloseReason m_closeReason{};
 	mutable Lock::Atomic m_recvLock;
 	mutable Lock::Atomic m_sendLock;
+	mutable Lock::Atomic m_closeLock;
 	std::atomic<bool> m_isUsable{ true };
 	std::atomic<bool> m_isClosed{};
 
@@ -404,7 +405,7 @@ public:
 	/**************************
 	 * @brief Destroy the connection object, close connection if it is not closed yet.
 	 *
-	 * @locking Perform locking in Close call.
+	 * @locking Performs locking in Close call.
 	 *
 	 * @test Yes.
 	 */
@@ -422,7 +423,8 @@ public:
 	 * @param size Number of bytes to be read. It must be greater than 0.
 	 * @param flags Flags for recv.
 	 *
-	 * @locking Locks m_recvLock inside.
+	 * @locking Holds m_recvLock in exclusive mode across all receive attempts. When recording the close reason and end
+	 * timestamp, acquires m_closeLock in exclusive mode while holding m_recvLock.
 	 *
 	 * @return Number of read bytes; returns 0 on peer shutdown or on any unrecoverable recv error and connection is no
 	 * longer usable.
@@ -444,7 +446,8 @@ public:
 	 * @param size Number of bytes to send.
 	 * @param flags Flags for send.
 	 *
-	 * @locking Holds m_sendLock across all send attempts.
+	 * @locking Holds m_sendLock in exclusive mode across all send attempts. When recording the close reason and end
+	 * timestamp, acquires m_closeLock in exclusive mode while holding m_sendLock.
 	 *
 	 * @return True if a nonempty request is sent in full. False for an empty request, an inactive connection, peer
 	 * shutdown, an unrecoverable send error, or an invalid send count.
@@ -506,7 +509,9 @@ public:
 	 *
 	 * @param reason Closure reason.
 	 *
-	 * @locking Lock m_recvLock and m_sendLock inside.
+	 * @locking Uses exclusive locks. When recording the close reason and end timestamp, acquires m_closeLock and
+	 * releases it before calling shutdown. After shutdown, acquires m_recvLock and then m_sendLock to close the
+	 * descriptor.
 	 *
 	 * @test Yes.
 	 */
@@ -516,8 +521,8 @@ public:
 	 * @note Callers should read statistics directly from the connection on its receive thread, from a receive handler
 	 * after Recv returns or from a disconnect callback after the receive loop ends.
 	 *
-	 * @locking Tries to acquire m_recvLock in exclusive mode without waiting. On success, acquires m_sendLock in
-	 * exclusive mode and may wait for an in-progress Send.
+	 * @locking Tries to acquire m_recvLock in exclusive mode without waiting. On success, waits as needed to acquire
+	 * m_sendLock and then m_closeLock in exclusive mode.
 	 *
 	 * @return A connection statistics snapshot if the receive lock is acquired, or an empty statistics object if
 	 * the receive lock is held.
@@ -706,8 +711,11 @@ FORCE_INLINE [[nodiscard]] uint64_t Connection::Recv(void* const buffer, const u
 		if (result == 0) [[likely]] {
 			const auto isStillUsable{ m_isUsable.exchange(false, std::memory_order_release) };
 			if (isStillUsable) {
-				m_closeReason = CloseReason::ReceiveEnded;
-				m_endTimestamp = Timer{};
+				{
+					const Lock::Atomic::Guard _{ m_closeLock };
+					m_closeReason = CloseReason::ReceiveEnded;
+					m_endTimestamp = Timer{};
+				}
 				LOG_INFO_NEW("Socket is closed by other side, connection id: {}", m_id);
 				return 0;
 			}
@@ -745,6 +753,7 @@ FORCE_INLINE [[nodiscard]] uint64_t Connection::Recv(void* const buffer, const u
 
 		const auto isStillUsable{ m_isUsable.exchange(false, std::memory_order_release) };
 		if (isStillUsable) {
+			const Lock::Atomic::Guard _{ m_closeLock };
 			m_closeReason = CloseReason::ReceiveError;
 			m_endTimestamp = Timer{};
 		}
@@ -782,6 +791,7 @@ FORCE_INLINE [[nodiscard]] bool Connection::Send(const void* const buffer, const
 			if (count > remaining) [[unlikely]] {
 				const auto isStillUsable{ m_isUsable.exchange(false, std::memory_order_relaxed) };
 				if (isStillUsable) {
+					const Lock::Atomic::Guard _{ m_closeLock };
 					m_closeReason = CloseReason::SendError;
 					m_endTimestamp = Timer{};
 				}
@@ -799,6 +809,7 @@ FORCE_INLINE [[nodiscard]] bool Connection::Send(const void* const buffer, const
 		if (result == 0) {
 			const auto isStillUsable{ m_isUsable.exchange(false, std::memory_order_relaxed) };
 			if (isStillUsable) {
+				const Lock::Atomic::Guard _{ m_closeLock };
 				m_closeReason = CloseReason::SendError;
 				m_endTimestamp = Timer{};
 			}
@@ -821,6 +832,7 @@ FORCE_INLINE [[nodiscard]] bool Connection::Send(const void* const buffer, const
 
 		const auto isStillUsable{ m_isUsable.exchange(false, std::memory_order_relaxed) };
 		if (isStillUsable) {
+			const Lock::Atomic::Guard _{ m_closeLock };
 			m_closeReason = CloseReason::SendError;
 			m_endTimestamp = Timer{};
 		}
@@ -870,6 +882,7 @@ FORCE_INLINE [[nodiscard]] Connection::Statistics Connection::GetStatistics() co
 	}
 
 	const Lock::Atomic::Guard _{ m_sendLock };
+	const Lock::Atomic::Guard _{ m_closeLock };
 
 	return Statistics{ m_startTimestamp, m_endTimestamp, m_recvCount, m_recvBytes, m_failedRecvCount, m_sendCount,
 		m_sentBytes, m_failedSendCount, m_closeReason };
@@ -885,6 +898,7 @@ FORCE_INLINE void Connection::Close(const CloseReason reason) noexcept
 
 		const auto wasUsable{ m_isUsable.exchange(false, std::memory_order_release) };
 		if (wasUsable) {
+			const Lock::Atomic::Guard _{ m_closeLock };
 			m_closeReason = reason;
 			m_endTimestamp = Timer{};
 		}
