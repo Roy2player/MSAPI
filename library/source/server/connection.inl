@@ -882,9 +882,14 @@ FORCE_INLINE void Connection::Close(const CloseReason reason) noexcept
 		if (isAlreadyClosed) {
 			return;
 		}
+
+		const auto wasUsable{ m_isUsable.exchange(false, std::memory_order_release) };
+		if (wasUsable) {
+			m_closeReason = reason;
+			m_endTimestamp = Timer{};
+		}
 	}
 
-	const auto wasUsable{ m_isUsable.exchange(false, std::memory_order_release) };
 	if (shutdown(m_connection, SHUT_RDWR) == -1) [[unlikely]] {
 		const auto error{ errno };
 		if (error == ENOTCONN) {
@@ -897,11 +902,6 @@ FORCE_INLINE void Connection::Close(const CloseReason reason) noexcept
 
 	const Lock::Atomic::Guard _{ m_recvLock };
 	const Lock::Atomic::Guard _{ m_sendLock };
-
-	if (wasUsable) {
-		m_closeReason = reason;
-		m_endTimestamp = Timer{};
-	}
 
 	if (close(m_connection) != -1) [[likely]] {
 		LOG_DEBUG_NEW("Is closed, connection id: {}", m_id);
