@@ -21,6 +21,7 @@ MSAPI/
 │       ├── protocol/
 │       ├── server/
 │       └── test/
+├── processes/
 ├── tests/
 │   ├── integration/
 │   │   └── <scenario>/
@@ -32,6 +33,7 @@ MSAPI/
 ├── AGENTS.md
 ├── CONTRIBUTING.md
 ├── LICENSE.md
+├── PHILOSOPHY.md
 ├── README.md
 └── STRUCTURE.md
 ```

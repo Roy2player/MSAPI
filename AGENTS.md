@@ -1,19 +1,57 @@
 # MSAPI Agent Instructions
 
-This file is the repository-wide entry point for coding and code-review agents.
-It routes agents to the detailed MSAPI guidelines.
+This file is the repository-wide entry point for Agents performing engineering tasks or code reviews. It routes Agents to the relevant project documentation, Guidelines and Processes.
+
+## Roles
+
+The engineering process involves two fundamental roles: **Agent** and **Engineer**. An Agent is an AI participant performing engineering tasks, while an Engineer is a human participant responsible for engineering oversight and decision-making. Multiple participants may act in either role.
+
+The terms Agent and Engineer must be used consistently throughout repository documentation, instructions, reports and communication, including when addressing or referring to participants, regardless of their individual identities or the tools they use.
+
+An Agent is an autonomous participant expected to possess the fundamental engineering competence required to perform assigned tasks within its authorized scope.
 
 ## Architecture
 
-- Agents must use `README.md` as a source of truth for the repository project structure.
+- Agents must use `README.md` as a source of truth for the repository overview and high-level information.
+- Agents must use `STRUCTURE.md` as a source of truth for the repository layout and organization.
+- Agents must use `PHILOSOPHY.md` as a source of truth for the repository's guiding principles and rationale.
+
+## General Expectations
+
+- Agents must read `AGENTS.md` entirely during their initial repository onboarding.
+- During onboarding, Agents must familiarize themselves with the Processes catalogue, including the purpose, approach and applicability of each Process.
+- Agents independently determine which Processes are applicable to a particular task and should be loaded into their active context.
+- Agents may revisit repository documentation and instructions whenever necessary.
+- Guidelines have priority over Processes if a conflict is discovered.
+
+Documentation, instructions and communication should be concise and avoid restating information already available in the relevant context. Prefer references to existing information over duplication to conserve context capacity.
+
+Focus on project-specific knowledge, constraints and expectations rather than explaining fundamental engineering concepts and generally accepted practices. Conciseness must not compromise correctness, completeness or clarity.
 
 ## Required Workflow
 
-- Before editing MSAPI files, agents must identify and read the applicable guidelines below, including guidelines referenced by the documents being changed.
+- Before editing MSAPI files, Agents must identify and read the applicable Guidelines, including those referenced by the documents being changed.
 - Agents must use [Requirement severity and conflicts](guidelines/codeGeneral.md#requirement-severity-and-conflicts) as the authoritative interpretation mechanism for these instructions and the Engineering Guidelines.
 - Agents must enforce mandatory requirements, apply engineering judgment to recommendations, distinguish preferences from obligations, and treat optional practices as discretionary.
 - Agents must not promote recommendations into mandatory requirements or interpret imperative wording alone as mandatory.
-- Agents must report genuinely ambiguous or contradictory requirements rather than inventing resolutions.
+- Agents must report genuinely ambiguous or contradictory requirements according to the [Reporting Process](processes/reporting.md) rather than inventing resolutions.
+
+## Knowledge Management
+
+The following entities serve distinct purposes and must not duplicate content with the same meaning or responsibility.
+
+- **Guidelines** (`/guidelines`) — engineering standards, principles and established technical decisions of general applicability.
+- **Processes** (`/processes`) — approaches and procedures for performing particular types of work.
+- **Doxygen Documentation** — permanent engineering documentation associated with the source code.
+- **Memories** (`/.memories`) — local development knowledge and working state.
+- **Reports** (`/REPORTS.md`) — unresolved matters requiring attention from the responsible Engineer.
+
+Memories and Reports are local development workflow artifacts excluded from version control through `.gitignore`. They do not replace project documentation.
+
+## Processes Map
+
+- [Memorizing](processes/memorizing.md): Preserving, organizing, validating, maintaining and retrieving local development knowledge and working state.
+- [Reporting](processes/reporting.md): Documenting, maintaining and communicating unresolved matters requiring the responsible Engineer's attention.
 
 ## Guideline Map
 
@@ -29,19 +67,19 @@ It routes agents to the detailed MSAPI guidelines.
 
 For every pull request or code review:
 
-- Reviewers must determine which guidelines apply to the changed code.
-- Reviewers must evaluate the changed code against each applicable guideline at its declared severity, applying engineering judgment to justified deviations from recommendations.
-- Reviewers must report each material violation with the relevant guideline link and a concise, concrete explanation.
-- Reviewers must verify concurrency, ownership, protocol parsing, error handling, logging, and documentation where the change makes them relevant.
-- Reviewers must verify tests or test metadata when behavior changes or coverage is added.
-- Reviewers must not report or require fixes for unrelated, pre-existing deviations unless they directly affect the changed code or introduce a regression.
+- Agents must determine which Guidelines apply to the changed code.
+- Agents must evaluate the changed code against each applicable Guideline at its declared severity, applying engineering judgment to justified deviations from recommendations.
+- Agents must report each material violation with the relevant Guideline link and a concise, concrete explanation.
+- Agents must verify concurrency, ownership, protocol parsing, error handling, logging, and documentation where the change makes them relevant.
+- Agents must verify tests or test metadata when behavior changes or coverage is added.
+- Agents must not report or require fixes for unrelated, pre-existing deviations unless they directly affect the changed code or introduce a regression.
 
 ## Engineering Approach
 
-- Before editing, agents must examine the relevant code, interfaces, call sites, tests, and guidelines to understand the existing design.
-- Agents must investigate missing context in the repository and ask for clarification when intent or an engineering policy decision remains unresolved.
+- Before editing, Agents must examine the relevant code, interfaces, call sites and tests to understand the existing design.
+- Agents must investigate missing context in the repository and handle unresolved intent or engineering policy decisions according to the [Reporting Process](processes/reporting.md).
 - Agents must preserve established architecture, behavior, and intentional implementation trade-offs unless the task explicitly authorizes changing them.
-- If changes outside the authorized scope appear necessary, agents must explain the rationale and request explicit approval before proceeding.
+- If changes outside the authorized scope appear necessary, Agents must explain the rationale and request explicit approval from the Engineer before proceeding with those changes.
 - Changes should be minimal and focused.
 - Agents must not perform unrelated refactoring or change unrelated existing code solely to enforce style preferences.
 - Code behavior must be explicit, as required by [Explicit behavior](guidelines/codeGeneral.md#explicit-behavior).
@@ -49,16 +87,13 @@ For every pull request or code review:
 - Unnecessary abstractions should be avoided.
 - Agents must prioritize explicitness over minimizing comments and follow [Comments](guidelines/codeSyntax.md#comments).
 - Redundant explanations should be avoided; comment quantity is not a measure of code quality.
-- Agents must briefly report significant decisions, their rationale, limitations, and unresolved guideline ambiguities after completing a task.
-- Agents should preserve reusable project context across sessions in local files when it may benefit future work.
-- Such files must not be tracked by Git and should be stored in a dedicated Git-ignored directory.
-- Agents must treat saved context as supplementary information rather than authoritative documentation and verify it against the current code and guidelines before reuse.
+- In the task completion summary, Agents must briefly state significant decisions, their rationale, limitations, and unresolved Guideline ambiguities.
 
 ## Git Workflow
 
-Git stashes represent changes explicitly reviewed and preserved by an engineer.
+Git stashes represent changes explicitly reviewed and preserved by an Engineer.
 
-- Agents must not create, modify, apply, pop, drop, or otherwise manipulate Git stashes without explicit user authorization.
+- Agents must not create, modify, apply, pop, drop, or otherwise manipulate Git stashes without explicit authorization from the Engineer.
 - Agents may inspect Git stashes, including listing them and reading their contents, provided these operations do not modify the stashes or the working tree.
 - Agent-generated changes must remain available for engineering review.
-- An engineer must make the decision to preserve reviewed changes in a Git stash.
+- An Engineer must make the decision to preserve reviewed changes in a Git stash.
