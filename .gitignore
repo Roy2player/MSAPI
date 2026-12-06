@@ -5,6 +5,9 @@ cmake_build.txt
 cmake.txt
 Makefile
 
+.memories/*
+REPORTS.md
+
 *.a
 *.so
 *.pb.cc
