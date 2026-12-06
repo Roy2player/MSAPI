@@ -167,7 +167,7 @@ FORCE_INLINE RedirectClient::~RedirectClient() noexcept
 		return;
 	}
 
-	m_connection->GetConnection().Close();
+	m_connection->GetConnection().Close(MSAPI::Connection::CloseReason::Normal);
 
 	// Keep callback state alive until the receive loop finishes callbacks and removes its connection.
 	while (!IsClosed()) {

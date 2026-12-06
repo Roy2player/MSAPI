@@ -15,6 +15,7 @@ New source files must use the project copyright and license header.
 - An inline `// TODO: Comment.` may duplicate an existing `@todo` to mark the place for further work. It must not appear without the corresponding `@todo`, which remains the source of truth.
 - Sections must be separated by an empty line.
 - Sentences must end with a period.
+- Documentation must be written in clear, concise, and idiomatic technical English, using standard terminology and common vocabulary.
 - Documentation must use active voice, present tense, and third person.
 - Documentation must include the tags listed for the corresponding element, except where their applicability is explicitly restricted by a condition or another rule.
 - Tag content must comply with the corresponding descriptions and applicable requirements.

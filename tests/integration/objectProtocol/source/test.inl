@@ -802,7 +802,7 @@ FORCE_INLINE [[nodiscard]] bool ObjectProtocol()
 	RETURN_IF_FALSE(t.Assert(streamStateData.IsSnapshotDone(), true, "Instrument stream snapshot is done"));
 
 	// Distributor-side connection cleanup: close client connection ungracefully
-	clientToDistributorConnectionData->GetConnection().Close();
+	clientToDistributorConnectionData->GetConnection().Close(MSAPI::Connection::CloseReason::Normal);
 	RETURN_IF_FALSE(t.Wait<MSAPI::Application::State>(
 		20000, [&client]() { return client.MSAPI::Application::GetState(); }, MSAPI::Application::State::Paused,
 		"Client application is paused after client connection close"));

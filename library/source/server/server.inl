@@ -1272,7 +1272,7 @@ FORCE_INLINE [[nodiscard]] std::shared_ptr<Connection::Data> Server::CreatePthre
 
 	if constexpr (Type == Connection::Type::Income) {
 		if (!RegisterConnectionFromIp(id, ipStr)) [[unlikely]] {
-			connection->Close();
+			connection->Close(Connection::CloseReason::Rejected);
 			return {};
 		}
 	}
@@ -1381,7 +1381,12 @@ FORCE_INLINE void Server::Close(const std::shared_ptr<Connection::Data>& connect
 	const bool doReconnection /* separate to make overridable */) noexcept
 {
 	auto& conenction{ connectionData->GetConnection() };
-	conenction.Close();
+	{
+		const auto reason{ m_state.load(std::memory_order_acquire) == State::Stopping
+				? Connection::CloseReason::ServerStopped
+				: Connection::CloseReason::Normal };
+		conenction.Close(reason);
+	}
 	const auto id{ conenction.GetId() };
 
 	switch (connectionData->GetType()) {

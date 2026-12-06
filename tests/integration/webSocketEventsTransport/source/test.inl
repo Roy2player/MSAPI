@@ -142,7 +142,7 @@ FORCE_INLINE [[nodiscard]] bool WebSocketEventsTransport()
 	}
 
 	RETURN_IF_FALSE(t.Assert(terminated, uint64_t{}, "Broadcast preserves registered streams"));
-	server->GetConnection().Close();
+	server->GetConnection().Close(MSAPI::Connection::CloseReason::Normal);
 	distributor.ClearActiveEventsForConnectionId(server->GetConnectionId());
 	RETURN_IF_FALSE(t.Assert(terminated, uint64_t{ 2 }, "Connection cleanup terminates only registered streams"));
 	RETURN_IF_FALSE(t.Assert(terminationReason, MSAPI::Protocol::WebSocket::Events::TerminationReason::ConnectionClosed,

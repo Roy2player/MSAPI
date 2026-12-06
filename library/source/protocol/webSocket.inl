@@ -1575,7 +1575,7 @@ FORCE_INLINE void IHandler::Collect(const std::shared_ptr<Connection::Data>& con
 		data.ReverseMaskingInDataWithSmallPayload();
 		auto& connection{ connectionData->GetConnection() };
 		(void)Send(connection, data);
-		connection.Close();
+		connection.Close(MSAPI::Connection::CloseReason::Normal);
 		return;
 	}
 	case Data::Opcode::Ping: {

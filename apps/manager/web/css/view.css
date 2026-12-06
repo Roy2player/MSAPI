@@ -11,8 +11,9 @@
  * Required Notice: MSAPI, copyright © 2021–2026 Maksim Andreevich Leonov, msapi.info@mail.ru
  */
 
-.section.views {
+section.views {
     transition: all 0.3s ease 0s;
+    isolation: isolate;
 }
 
 .view {
