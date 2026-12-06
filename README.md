@@ -153,3 +153,12 @@ New code must follow the current guidelines. Changes to the guidelines do not re
 - [**Doxygen documentation:**](guidelines/doxygenDocumentation.md) Required documentation structure, content, and conventions.
 - [**File Organization:**](guidelines/fileOrganization.md) Inlinable library layout, structure of .inl files, and test compilation units.
 - [**Logging:**](guidelines/logging.md) Logging levels, message style, and runtime logging guidance.
+
+## 🤖 Agents Workflow
+
+MSAPI is an AI-friendly project that embraces AI as a valuable tool for improving code quality and accelerating project development while maintaining engineering standards.
+
+The project defines a structured engineering workflow for collaboration between Agents and Engineers.
+
+- [**Agent Instructions:**](AGENTS.md) Repository-wide instructions and entry point for Agents.
+- [**Processes:**](processes/) Approaches and procedures supporting autonomous engineering work.

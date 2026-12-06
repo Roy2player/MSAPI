@@ -48,6 +48,8 @@ Distinguish verified facts from assumptions and hypotheses.
 
 Apply the instruction precedence defined in [AGENTS.md](/AGENTS.md).
 
+Agents must report instruction conflicts even when the established precedence allows them to continue working.
+
 ### Report Lifecycle
 
 Agents may add reports and update existing reports with new evidence, relevant context or references to related reports and Memories.
