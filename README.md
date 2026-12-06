@@ -6,6 +6,8 @@ MSAPI is a modular, high-performance C++ library for building Linux-based micros
 - ✅ Is thoroughly documented.
 - ✅ Is well covered by unit and end-to-end tests.
 
+[STRUCTURE.md](STRUCTURE.md) - Overview of the project structure and organization.
+
 ## 🔧 Building
 
 To build library follow next simple steps:
