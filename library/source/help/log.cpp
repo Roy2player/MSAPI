@@ -58,11 +58,11 @@ void Log::Print(std::string&& str, const Level level) noexcept
 	std::lock_guard<std::mutex> lock(coutMutex);
 	const auto time{ Timer().ToString() };
 	if (m_toFile && m_ofstreamLog.is_open()) {
-		m_ofstreamLog << "# " << time << " " << GetStringLevel(level) << " " + m_name + " : " << str << "."
+		m_ofstreamLog << "# " << time << " " << GetStringLevel(level) << " " + m_name + " " << str << "."
 					  << std::endl;
 	}
 	if (m_toConsole) {
-		std::cout << "# " << time << " " << GetStringLevel(level) << " " + m_name + " : " << str << "." << std::endl;
+		std::cout << "# " << time << " " << GetStringLevel(level) << " " + m_name + " " << str << "." << std::endl;
 	}
 }
 
