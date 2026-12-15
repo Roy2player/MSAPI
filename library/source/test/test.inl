@@ -59,7 +59,7 @@ concept has_to_string = requires(T t) {
 
 /**************************
  * @brief Registers assertions and reports elapsed wall time from construction to destruction. Results appear in
- * INFO logs and standard output as "Passed/Failed, elapsed wall time: X ns".
+ * INFO logs as "Passed/Failed, elapsed wall time: X ns".
  *
  * @attention Callers synchronize assertion operands and getter data, and finish all calls before destruction.
  * Comparison and formatting callbacks must not reenter the same Test instance.
@@ -209,15 +209,11 @@ FORCE_INLINE Test::~Test()
 		if (m_passedCounter == m_counter) {
 			LOG_INFO_NEW("All assertions counter: {}, passed: {}. {}Passed{}, elapsed wall time: {} ns", m_counter,
 				m_passedCounter, GREEN_BEGIN, COLOR_END, nanoseconds);
-			std::cout << std::format("{}Passed{}, elapsed wall time: {} ns", GREEN_BEGIN, COLOR_END, nanoseconds)
-					  << std::endl;
 			return;
 		}
 
 		LOG_INFO_NEW("All assertions counter: {}, passed: {}. {}Failed{}, elapsed wall time: {} ns", m_counter,
 			m_passedCounter, RED_BEGIN, COLOR_END, nanoseconds);
-		std::cout << std::format("{}Failed{}, elapsed wall time: {} ns", RED_BEGIN, COLOR_END, nanoseconds)
-				  << std::endl;
 		return;
 	}
 

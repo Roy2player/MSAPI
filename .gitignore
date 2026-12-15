@@ -44,3 +44,4 @@ tests/unit/server/build/UnitTestServer
 tests/unit/connection/build/UnitTestConnection
 tests/unit/http/build/UnitTestHttp
 tests/unit/webSocketEvents/build/UnitTestWebSocketEvents
+tests/unit/logAnalyzer/build/UnitTestLogAnalyzer

@@ -17,6 +17,7 @@
  */
 
 #include "../../../../library/source/help/io.inl"
+#include "../../../../library/source/help/performanceTree.inl"
 #include "test.inl"
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[])
@@ -45,5 +46,15 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[])
 	MSAPI::logger.SetToConsole(false);
 	MSAPI::logger.Start();
 
-	return static_cast<int>(!MSAPI::Test::Integration::ObjectProtocol());
+	const auto result{ static_cast<int>(!MSAPI::Test::Integration::ObjectProtocol()) };
+
+	MSAPI::PerformanceTree performanceTree;
+	MSAPI::SString<512> ssPath;
+	if (ssPath.Copy(path)) {
+		if (performanceTree.Construct(ssPath)) {
+			performanceTree.Print();
+		}
+	}
+
+	return result;
 }

@@ -100,6 +100,149 @@ public:
 	FORCE_INLINE void Clear();
 };
 
+template <uint64_t BufferSize> class LineReader {
+private:
+	FileGuard& m_fileGuard;
+	std::array<char, BufferSize> m_buffer;
+	uint64_t m_bufferSize{};
+	uint64_t m_lineSize{};
+	bool m_isLineComplete{};
+	bool m_isEof{};
+	bool m_isEob{};
+
+public:
+	FORCE_INLINE LineReader(FileGuard& fileGuard) noexcept
+		: m_fileGuard{ fileGuard }
+	{
+	}
+
+	FORCE_INLINE [[nodiscard]] std::string_view Read() noexcept
+	{
+		if (m_isEof && m_isEob) {
+			return {};
+		}
+
+		// Perform full read
+		if (m_lineSize == m_bufferSize || m_lineSize == 0) {
+			m_isLineComplete = false;
+			m_lineSize = 0;
+
+			Read(/*offset=*/0);
+
+			return std::string_view{ m_buffer.data(), m_lineSize };
+		}
+
+		// Shift buffer and read
+		if (m_isLineComplete) {
+			const auto lineSize{ m_lineSize };
+			m_isLineComplete = false;
+			m_lineSize = 0;
+
+			Read(/*offset=*/lineSize);
+
+			return std::string_view{ m_buffer.data(), m_lineSize };
+		}
+
+		// Drop all the data until the next line is found
+		do {
+			m_isLineComplete = false;
+			m_lineSize = 0;
+
+			Read(/*offset=*/0);
+		} while (!m_isLineComplete && !m_isEof);
+
+		return std::string_view{ m_buffer.data(), m_lineSize };
+	}
+
+private:
+	FORCE_INLINE void Read(const uint64_t offset) noexcept
+	{
+		uint64_t requestedSize [[indeterminate]];
+		if (offset == 0) {
+			m_bufferSize = 0;
+			requestedSize = BufferSize;
+		}
+		else {
+			// A short line leaves overlapping source and destination ranges in the same buffer.
+			(void)memmove(m_buffer.data(), m_buffer.data() + offset, m_bufferSize - offset);
+			m_bufferSize -= offset;
+			requestedSize = offset;
+		}
+
+		if (m_isEof) {
+			if (m_bufferSize == 0) {
+				m_isEob = true;
+				return;
+			}
+
+			CalculateLineSize();
+
+			if (m_lineSize == m_bufferSize) {
+				m_isEob = true;
+			}
+
+			return;
+		}
+
+		auto result{ read(m_fileGuard.value, m_buffer.data() + m_bufferSize, requestedSize) };
+		if (result < 0) {
+			const auto error{ errno };
+			LOG_ERROR_NEW("Failed to read from file. Error №{}: {}", error, std::strerror(error));
+			m_isEof = true;
+			return;
+		}
+
+		if (result == 0) {
+			m_isEof = true;
+			if (m_bufferSize == 0) {
+				m_isEob = true;
+				return;
+			}
+
+			CalculateLineSize();
+			return;
+		}
+
+		m_bufferSize += static_cast<uint64_t>(result);
+		requestedSize -= static_cast<uint64_t>(result);
+		// Partial read is not EOF
+		while (requestedSize != 0) {
+			result = read(m_fileGuard.value, m_buffer.data() + m_bufferSize, requestedSize);
+			if (result < 0) {
+				const auto error{ errno };
+				LOG_ERROR_NEW("Failed to read from file. Error №{}: {}", error, std::strerror(error));
+				// (1) Stop reading, but give a chance to process already read data
+				m_isEof = true;
+				break;
+			}
+
+			if (result == 0) {
+				// (1)
+				m_isEof = true;
+				break;
+			}
+
+			m_bufferSize += static_cast<uint64_t>(result);
+			requestedSize -= static_cast<uint64_t>(result);
+		}
+
+		CalculateLineSize();
+	}
+
+	FORCE_INLINE void CalculateLineSize() noexcept
+	{
+		for (uint64_t index{}; index < m_bufferSize; ++index) {
+			if (m_buffer[index] == '\n') {
+				m_lineSize = index + 1;
+				m_isLineComplete = true;
+				return;
+			}
+		}
+
+		m_lineSize = m_bufferSize;
+	}
+};
+
 /**************************
  * @brief RAII wrapper for POSIX directory.
  */

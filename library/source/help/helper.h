@@ -297,37 +297,13 @@ double Round(double price, double tick);
  * @param str String for replacing.
  * @param from Symbol for replacing from.
  * @param to Symbol for replacing to.
- *
- * @return String with replaced symbols.
  */
-template <typename T>
-	requires(std::is_same_v<std::remove_reference_t<T>, std::string> || std::is_same_v<T, std::string_view>)
-FORCE_INLINE std::string Replace(T&& str, const char from, const char to)
+FORCE_INLINE void Replace(std::string& str, const char from, const char to)
 {
-	if constexpr (std::is_same_v<std::remove_reference_t<T>, std::string>) {
-		for (size_t index{}; index < str.size(); ++index) {
-			if (str[index] == from) {
-				str[index] = to;
-			}
+	for (size_t index{}; index < str.size(); ++index) {
+		if (str[index] == from) {
+			str[index] = to;
 		}
-		return str;
-	}
-	else if constexpr (std::is_same_v<T, std::string_view>) {
-		std::string result;
-		result.reserve(str.size());
-		for (const auto& symbol : str) {
-			if (symbol == from) {
-				result += to;
-			}
-			else {
-				result += symbol;
-			}
-		}
-		return result;
-	}
-	else {
-		static_assert(sizeof(T) + 1 == 0, "Unsupported type for Replace function");
-		return {};
 	}
 }
 

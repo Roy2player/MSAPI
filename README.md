@@ -1,6 +1,6 @@
 # MSAPI
 
-MSAPI is a modular, high-performance C++ library for building Linux-based microservice and macrosystem architectures. It provides internal protocols, utilities, and server logic for efficient, scalable system development.
+MSAPI is a modular, high-performance C++26 library for building Linux-based microservice and macrosystem architectures. It provides internal protocols, utilities, and server logic for efficient, scalable system development.
 
 - ✅ Has no dependencies on third-party libraries.
 - ✅ Is thoroughly documented.
@@ -53,6 +53,7 @@ See [CMakeListsCommonOptions.txt](library/build/CMakeListsCommonOptions.txt) for
 ### [Utility Modules](library/source/help/)
 
 - [**Log:**](library/source/help/log.h) Multiple log levels and console/file outputs.
+- [**Log analyzer:**](library/source/help/logAnalyzer.inl) Analyzes and accumulates log sequences from files and directories to provide structured data.
 - [**Time:**](library/source/help/time.h) Time utilities and event scheduling.
 - [**HTML:**](library/source/help/html.h) Parser module.
 - [**JSON:**](library/source/help/json.h) Parser and producer module.
@@ -124,7 +125,6 @@ MSAPI frontend provides a modular set of views for managing, configuring, and in
 - [**Select view:**](apps/manager/web/js/views/selectView.js) Provides a searchable, case-sensitive select dialog for choosing parameter values.
 - [**Grid column settings view:**](apps/manager/web/js/views/gridColumnSettingsView.js) Offers a settings panel for grid columns, including alignment, sorting, and filtering options.
 - [**Account:**](apps/manager/web/js/views/account.js) View to display logging and sign up forms, manage account and its information.
-
 - [**Palette:**](apps/manager/web/js/views/palette.js) Compares existing light and dark color tokens with interactive UI examples.
 
 ## ⚖️ License
