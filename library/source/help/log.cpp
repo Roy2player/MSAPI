@@ -17,6 +17,7 @@
  */
 
 #include "log.h"
+#include "helper.h"
 #include "io.inl"
 #include <cstring>
 #include <mutex>
@@ -55,14 +56,18 @@ void Log::Print(std::string&& str, const Level level) noexcept
 	if (level > m_levelSave) {
 		return;
 	}
+
+	const thread_local auto t_pthreadId{ gettid() };
 	std::lock_guard<std::mutex> lock(coutMutex);
 	const auto time{ Timer().ToString() };
 	if (m_toFile && m_ofstreamLog.is_open()) {
-		m_ofstreamLog << "# " << time << " " << GetStringLevel(level) << " " + m_name + " : " << str << "."
+		m_ofstreamLog << "# " << time << " " << GetStringLevel(level)
+					  << std::format(/*6 is max PID digits on x64 + 1*/ " {:>7} ", t_pthreadId) << str << "."
 					  << std::endl;
 	}
 	if (m_toConsole) {
-		std::cout << "# " << time << " " << GetStringLevel(level) << " " + m_name + " : " << str << "." << std::endl;
+		std::cout << "# " << time << " " << GetStringLevel(level)
+				  << std::format(/*6 is max PID digits on x64 + 1*/ " {:>7} ", t_pthreadId) << str << "." << std::endl;
 	}
 }
 
@@ -109,20 +114,20 @@ std::string_view Log::GetStringLevel(const Level level) noexcept
 	case Level::Undefined:
 		return "Undefined";
 	case Level::ERROR:
-		return "\033[0;31m<ERROR   >\033[0m";
+		return "\033[0;31mERROR   \033[0m";
 	case Level::WARNING:
-		return "\033[0;33m<WARNING >\033[0m";
+		return "\033[0;33mWARNING \033[0m";
 	case Level::INFO:
-		return "<INFO    >";
+		return "INFO    ";
 	case Level::DEBUG:
-		return "<DEBUG   >";
+		return "DEBUG   ";
 	case Level::PROTOCOL:
-		return "<PROTOCOL>";
+		return "PROTOCOL";
 	case Level::Max:
 		return "";
 	default:
 		LOG_ERROR("Unknown logging level: " + _S(U(level)));
-		return "<UNKNOWN >";
+		return "UNKNOWN ";
 	}
 }
 
@@ -197,8 +202,6 @@ void Log::Start() noexcept
 		return;
 	}
 
-	const auto sessionId{ Timer().GetMilliseconds() };
-
 	if (m_toFile) {
 		if (!m_path.empty() && !m_name.empty()
 			&& (IO::HasPath((m_path + "logs/").c_str())
@@ -214,7 +217,8 @@ void Log::Start() noexcept
 				pos = name.find(" ");
 			}
 
-			const std::string path{ m_path + name + "_" + _S(sessionId) + ".log" };
+			std::string path{ m_path + name + "_" + Timer{}.ToString() + ".log" };
+			Helper::Replace(path, ' ', '_');
 			std::ofstream file{ path, std::ios::app };
 			if (!file.is_open()) {
 				m_toFile = false;
