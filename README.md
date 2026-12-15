@@ -24,7 +24,7 @@ cmake --build . -j $(nproc)
 - ***Runtime:*** Linux (POSIX threads, Linux sockets)
 - Pure C++ standard library
 
-Number of bash scripts are available in the [bash/](bash/) folder to simplify building process.
+Number of bash scripts are available in the [bash/](bash/) folder to simplify building process and performance analysis.
 
 - ***MSAPI_PATH*** variable should be set to the root of the MSAPI repository.
 - ***MSAPI_BUILD_PROFILE*** variable can be set to choose build type: Debug or Release.
