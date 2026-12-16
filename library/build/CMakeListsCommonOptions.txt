@@ -17,7 +17,7 @@ add_compile_options(
     -Wsign-conversion
     -Wsign-promo
 
-    #-Werror
+    -Werror
     -fmax-errors=20
 
     -std=c++26
@@ -27,13 +27,34 @@ add_compile_options(
     -fdiagnostics-color=always
 )
 
-if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+if(CMAKE_BUILD_TYPE STREQUAL "Fast")
+    message(STATUS "Build Type: Fast")
+elseif(CMAKE_BUILD_TYPE STREQUAL "Debug")
     message(STATUS "Build Type: Debug")
 elseif(CMAKE_BUILD_TYPE STREQUAL "Release")
     message(STATUS "Build Type: Release")
 else()
     message(STATUS "Build Type: Unknown")
 endif()
+
+# Resolve AUTO on every configure because the build scripts reuse directories across profiles.
+set(MSAPI_ALWAYS_INLINE "AUTO" CACHE STRING "Force inlining of MSAPI functions (AUTO, YES or NO)")
+set_property(CACHE MSAPI_ALWAYS_INLINE PROPERTY STRINGS AUTO YES NO)
+if(MSAPI_ALWAYS_INLINE STREQUAL "AUTO" AND NOT "$ENV{MSAPI_ALWAYS_INLINE}" STREQUAL "")
+    set(MSAPI_ALWAYS_INLINE "$ENV{MSAPI_ALWAYS_INLINE}")
+endif()
+string(TOUPPER "${MSAPI_ALWAYS_INLINE}" MSAPI_ALWAYS_INLINE)
+if(MSAPI_ALWAYS_INLINE STREQUAL "AUTO")
+    if(CMAKE_BUILD_TYPE STREQUAL "Fast")
+        set(MSAPI_ALWAYS_INLINE NO)
+    else()
+        set(MSAPI_ALWAYS_INLINE YES)
+    endif()
+elseif(NOT MSAPI_ALWAYS_INLINE MATCHES "^(YES|NO|ON|OFF|TRUE|FALSE|1|0)$")
+    message(FATAL_ERROR "MSAPI_ALWAYS_INLINE must be AUTO or a boolean (YES/NO)")
+endif()
+message(STATUS "MSAPI_ALWAYS_INLINE: ${MSAPI_ALWAYS_INLINE}")
+add_compile_definitions(MSAPI_ALWAYS_INLINE=$<BOOL:${MSAPI_ALWAYS_INLINE}>)
 
 # Check if CMAKE_CXX_FLAGS is defined and not empty
 if(DEFINED CMAKE_CXX_FLAGS AND NOT CMAKE_CXX_FLAGS STREQUAL "")
@@ -81,7 +102,9 @@ set(MSAPI_SANITIZE_OPTIONS
 )
 
 # Keep build profiles in the existing build-type conditionals.
-if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+if(CMAKE_BUILD_TYPE STREQUAL "Fast")
+    add_compile_options(-O0 -g0 -fno-lto)
+elseif(CMAKE_BUILD_TYPE STREQUAL "Debug")
     # Debug: modest optimization, full debug symbols, frame pointers, assertions, sanitizers.
     add_compile_options(
         -Og
@@ -111,7 +134,9 @@ function(msapi_set_target_properties target)
 
     target_link_options(${target} PRIVATE -static-libstdc++ -static-libgcc)
 
-    if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    if(CMAKE_BUILD_TYPE STREQUAL "Fast")
+        target_link_options(${target} PRIVATE -fno-lto)
+    elseif(CMAKE_BUILD_TYPE STREQUAL "Debug")
         target_link_options(${target} PRIVATE ${MSAPI_SANITIZE_OPTIONS})
     elseif(CMAKE_BUILD_TYPE STREQUAL "Release")
         target_link_options(${target} PRIVATE -flto=auto)

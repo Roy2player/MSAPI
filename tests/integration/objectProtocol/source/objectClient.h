@@ -26,8 +26,10 @@
 
 /**************************
  * @brief Object client for MSAPI tests of object protocol.
+ *
+ * @note Server must be the first virtual base so its Application subobject is constructed before IHandlerBase.
  */
-class ObjectClient : public MSAPI::Server,
+class ObjectClient : virtual public MSAPI::Server,
 					 public MSAPI::ActionsCounter,
 					 MSAPI::Protocol::Object::IHandler<InstrumentStructure>,
 					 MSAPI::Protocol::Object::IHandler<OrderStructure> {

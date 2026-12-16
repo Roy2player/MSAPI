@@ -27,7 +27,8 @@ cmake --build . -j $(nproc)
 Number of bash scripts are available in the [bash/](bash/) folder to simplify building process and performance analysis.
 
 - ***MSAPI_PATH*** variable should be set to the root of the MSAPI repository.
-- ***MSAPI_BUILD_PROFILE*** variable can be set to choose build type: Debug or Release.
+- ***MSAPI_BUILD_PROFILE*** selects `Fast` which disables forced inlining for short edit-build-test cycles, `Debug` and `Release` keep forced inlining enabled by default. The scripts default to `Debug`.
+- ***MSAPI_ALWAYS_INLINE*** accepts `YES` or `NO` to override forced inlining for the library, apps and tests.
 - ***MSAPI_GCC*** can specify the GCC compiler to be used.
 
 See [CMakeListsCommonOptions.txt](library/build/CMakeListsCommonOptions.txt) for more details.
