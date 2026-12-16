@@ -40,11 +40,7 @@
 #define LINE_STRING STRINGIZE(__LINE__)
 #define FILE_STRING STRINGIZE(__FILE__)
 
-#ifdef NDEBUG
-#define LOG_PLACE _F + "(" + LINE_STRING + "): "
-#else
-#define LOG_PLACE _S(gettid()) + " : " + _F + "(" + LINE_STRING + "): "
-#endif
+#define LOG_PLACE _F + "(" + LINE_STRING + ") "
 
 #define _F std::string(__func__)
 

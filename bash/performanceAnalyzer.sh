@@ -1,105 +1,170 @@
 #!/bin/bash
+# Runs an MSAPI test until its elapsed wall time percentiles stabilize.
+# The analyzer reports elapsed wall time and linearly interpolated p50, p75, p90, p95, p98 and p99 in nanoseconds across all valid passes.
+# Every invocation consumes one attempt. Only valid passes contribute to the statistics.
+set -eo pipefail
 
-precisionExponent=5
-calculationPrecision=0
-volatilityPrecision=0
-accumulativeCpu=0
-accumulativeVolatility=1
-passedCounter=0
-failedCounter=0
-unexpectedCounter=0
-minimumCounter=100
-maximumCounter=10000
+readonly PERCENTILES=(50 75 90 95 98 99)
+readonly WINDOW_COUNT=3
+readonly WINDOW_SIZE=${MSAPI_PERF_WINDOW_SIZE:-100}
+readonly TOLERANCE_PERCENT=${MSAPI_PERF_TOLERANCE_PERCENT:-5}
+readonly MIN_STABLE=${MSAPI_PERF_MIN_STABLE:-6}
+readonly MAX_ATTEMPTS=${MSAPI_PERF_MAX_ATTEMPTS:-10000}
 
-dir="./perfBashResults/$1/$(date -I)"
-file="$dir/$(date +%s)"
+# @brief Calculates linearly interpolated percentiles at zero-based ranks (n - 1) * p / 100.
+#
+# @param mode "window" emits hundredths of a nanosecond for comparison. "summary" reports all successful runs.
+# @param samples Elapsed wall times in nanoseconds.
+#
+# @return Zero on success, nonzero on calculation failure.
+#
+# @test Yes.
+Measure() {
+	local mode=$1
+	shift
+	printf '%s\n' "$@" | LC_ALL=C sort -n | LC_ALL=C awk -v mode="$mode" -v probes="${PERCENTILES[*]}" '
+		{ samples[NR - 1] = $1; total += $1 }
+		END {
+			if (mode == "summary")
+				printf "Mean elapsed wall time: %.2f ns\n", total / NR
 
-if [ ! -d $dir ]
-then
-	mkdir -p $dir
+			count = split(probes, p)
+			for (i = 1; i <= count; ++i) {
+				rank = (NR - 1) * p[i]
+				lower = int(rank / 100)
+				weight = rank % 100
+				# Integer weights keep exact threshold matches from drifting during comparison.
+				value = samples[lower] * 100
+				if (weight)
+					value += (samples[lower + 1] - samples[lower]) * weight
+
+				if (mode == "summary")
+					printf "p%d: %.2f ns\n", p[i], value / 100
+				else
+					printf "%.0f ", value
+			}
+		}'
+}
+
+# @brief Lists percentiles whose spread exceeds the tolerance relative to their minimum.
+#
+# @param windows Percentile rows for consecutive, non-overlapping windows.
+#
+# @return Zero on success, nonzero on calculation failure.
+#
+# @test Yes.
+UnstablePercentiles() {
+	printf '%s\n' "$@" | LC_ALL=C awk -v probes="${PERCENTILES[*]}" -v tolerance="$TOLERANCE_PERCENT" '
+		BEGIN { count = split(probes, p) }
+		{
+			for (i = 1; i <= count; ++i) {
+				if (NR == 1 || $i < low[i]) low[i] = $i
+				if (NR == 1 || $i > high[i]) high[i] = $i
+			}
+		}
+		END {
+			for (i = 1; i <= count; ++i) {
+				if (low[i] == 0 ? high[i] > 0 : (high[i] - low[i]) * 100 / low[i] > tolerance)
+					printf "p%d ", p[i]
+			}
+		}'
+}
+
+# @brief Repeats the test and checks stability only after each complete window.
+#
+# @param executable Path to the test executable.
+#
+# @return Zero on stability or one if the attempt limit expires.
+#
+# @test Yes.
+Analyze() {
+	local executable=$1
+	local passedPattern='^Passed, elapsed wall time: ([0-9]{1,19}) ns$'
+	local attempt lastRow status window unstable stableCount
+	local failed=0 unexpected=0 isStable=0
+	local -a samples=() windows=() outside=()
+
+	echo "Stop when at least $MIN_STABLE of ${#PERCENTILES[@]} percentiles vary by at most $TOLERANCE_PERCENT%" \
+		"across the last $WINDOW_COUNT windows of $WINDOW_SIZE passes each."
+	for ((attempt = 1; attempt <= MAX_ATTEMPTS; ++attempt)); do
+		# MSAPI colors the result word on stdout. A nonzero exit overrides a passing line.
+		status=0
+		lastRow=$("$executable" | awk 'END { gsub(/\033\[[0-9;]*m/, ""); print }') || status=$?
+		if (( status != 0 )) || [[ $lastRow == Failed,* ]]; then
+			((++failed))
+			echo "Attempt №$attempt: failed (exit $status)"
+			continue
+		fi
+
+		if [[ ! $lastRow =~ $passedPattern ]]; then
+			((++unexpected))
+			echo "Attempt №$attempt: unexpected latest line"
+			continue
+		fi
+
+		samples+=("${BASH_REMATCH[1]}")
+		echo "Attempt №$attempt: elapsed wall time: ${BASH_REMATCH[1]} ns"
+		if (( ${#samples[@]} % WINDOW_SIZE != 0 )); then
+			continue
+		fi
+
+		window=$(Measure window "${samples[@]: -WINDOW_SIZE}")
+		windows+=("$window")
+		if (( ${#windows[@]} < WINDOW_COUNT )); then
+			continue
+		fi
+
+		unstable=$(UnstablePercentiles "${windows[@]: -WINDOW_COUNT}")
+		read -ra outside <<< "$unstable"
+		stableCount=$((${#PERCENTILES[@]} - ${#outside[@]}))
+		echo "Stable percentiles: $stableCount/${#PERCENTILES[@]}, outside tolerance: ${outside[*]:-none}"
+		if (( stableCount >= MIN_STABLE )); then
+			isStable=1
+			break
+		fi
+	done
+
+	echo
+	if (( isStable )); then
+		echo "Stability target reached"
+	else
+		echo "Attempt limit reached without stability"
+	fi
+
+	echo "Total counter      : $((${#samples[@]} + failed + unexpected))"
+	echo "Passed counter     : ${#samples[@]}"
+	echo "Failed counter     : $failed"
+	echo "Unexpected counter : $unexpected"
+	echo "Maximum attempts   : $MAX_ATTEMPTS"
+	if (( ${#samples[@]} > 0 )); then
+		echo "Elapsed wall time across all passes"
+		Measure summary "${samples[@]}"
+	fi
+
+	(( isStable ))
+}
+
+if [[ $# != 1 || ! -f $1 || ! -x $1 ]]; then
+	echo "Usage: $0 <test-executable>" >&2
+	exit 2
 fi
 
-touch $file
+if [[ ! $WINDOW_SIZE =~ ^[1-9][0-9]{0,8}$ || ! $MAX_ATTEMPTS =~ ^[1-9][0-9]{0,8}$ ||
+	! $TOLERANCE_PERCENT =~ ^[0-9]+([.][0-9]+)?$ || ! $MIN_STABLE =~ ^[1-6]$ ]]; then
 
-PrintResult() {
-echo -ne "\n" | tee -a $file
-cat <<EOF | tee -a $file
-Total counter         : $((passedCounter+failedCounter+unexpectedCounter))
-Passed counter        : $passedCounter
-Failed counter        : $failedCounter
-Unexpected counter    : $unexpectedCounter
-Accumulative cpu time : $accumulativeCpu
-Minimum counter       : $minimumCounter
-Maximum counter       : $maximumCounter
-Volatility precision  : $volatilityPrecision
-EOF
-}
+	echo "Expected positive window size and attempt limit, nonnegative tolerance (%) and 1-6 stable percentiles." >&2
+	exit 2
+fi
 
-CheckIfEnd() {
-	if (( passedCounter > maximumCounter ))
-        then
-                echo "Limit of attempts is reached" | tee -a $file
-                PrintResult
-                exit 1
-        fi
+EXECUTABLE=$1
+if [[ $EXECUTABLE != /* ]]; then
+	EXECUTABLE="./$EXECUTABLE"
+fi
 
-	if (( passedCounter < minimumCounter ))
-	then
-		return 0
-	fi
+# Keep logs under perfBashResults even for tests outside the working directory.
+RESULT_NAME=$1
+if [[ $1 == /* || /$1/ == */../* ]]; then
+	RESULT_NAME=${1##*/}
+fi
 
-	if [ $(awk -v x=$accumulativeVolatility -v y=$volatilityPrecision 'BEGIN { diff = x - 1; if (diff < 0) diff = -diff; print diff <= y }') -eq "1" ]
-	then
-		PrintResult
-		exit 0
-	fi
-}
-
-((calculationPrecision=precisionExponent+1))
-volatilityPrecision=$( awk -v x=$precisionExponent 'BEGIN { y = 1; for (i = 0; i < x; ++i) { y = y / 10 }; printf "%."x"f", y }' )
-
-while true
-do
-	echo -ne "Attempt №$passedCounter" | tee -a $file
-
-	lastRow=$(./$1 | tail -n 1)
-	result=$(echo $lastRow | cut -d ' ' -f 1 | head -c -2)
-
-	if [ -z "$result" ]
-	then
-		((unexpectedCounter+=1))
-		CheckIfEnd
-		echo ": unexpected latest line" | tee -a $file
-		continue
-	fi
-
-	if [ $result != "Passed" ]
-	then
-		if [ $result == "Failed" ]
-		then
-			echo -ne ": failed"\\r | tee -a $file
-			((failedCounter+=1))
-		else
-			echo -ne ": unexpected latest line"\\r | tee -a $file
-			((unexpectedCounter+=1))
-		fi
-	else
-		((passedCounter+=1))
-		cpuTime=$(echo $lastRow | cut -d ' ' -f 8)
-		echo -ne ": cpu time $cpuTime" | tee -a $file
-
-		if (( passedCounter > 1 ))
-		then
-			accumulativeCpu=$(( $accumulativeCpu + ($cpuTime-$accumulativeCpu)/$passedCounter))
-			volatility=$(awk -v x=$cpuTime -v y=$accumulativeCpu -v p=$calculationPrecision 'BEGIN { printf "%."p"f", x / y }')
-			accumulativeVolatility=$(awk -v x=$accumulativeVolatility -v y=$volatility -v z=$passedCounter -v p=$calculationPrecision 'BEGIN { printf "%."p"f", x + (y - x) / z }')
-
-			echo -ne ", accCpu: $accumulativeCpu, vol: $volatility, accVol: $accumulativeVolatility" | tee -a $file
-		else
-			((accumulativeCpu=cpuTime))
-		fi
-	fi
-	
-	CheckIfEnd
-	echo | tee -a $file
-done
+Analyze "$EXECUTABLE"
