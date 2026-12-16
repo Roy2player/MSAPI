@@ -19,12 +19,7 @@
 #ifndef MSAPI_LOG_H
 #define MSAPI_LOG_H
 
-#if defined(__GNUC__) || defined(__clang__)
-#define FORCE_INLINE inline __attribute__((always_inline))
-#else
-#define FORCE_INLINE inline
-#endif
-
+#include "macros.inl"
 #include "meta.inl"
 #include "time.h"
 #include <format>

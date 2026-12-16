@@ -17,8 +17,6 @@ readonly MAX_ATTEMPTS=${MSAPI_PERF_MAX_ATTEMPTS:-10000}
 # @param samples Elapsed wall times in nanoseconds.
 #
 # @return Zero on success, nonzero on calculation failure.
-#
-# @test Yes.
 Measure() {
 	local mode=$1
 	shift
@@ -51,8 +49,6 @@ Measure() {
 # @param windows Percentile rows for consecutive, non-overlapping windows.
 #
 # @return Zero on success, nonzero on calculation failure.
-#
-# @test Yes.
 UnstablePercentiles() {
 	printf '%s\n' "$@" | LC_ALL=C awk -v probes="${PERCENTILES[*]}" -v tolerance="$TOLERANCE_PERCENT" '
 		BEGIN { count = split(probes, p) }
@@ -75,8 +71,6 @@ UnstablePercentiles() {
 # @param executable Path to the test executable.
 #
 # @return Zero on stability or one if the attempt limit expires.
-#
-# @test Yes.
 Analyze() {
 	local executable=$1
 	local passedPattern='^Passed, elapsed wall time: ([0-9]{1,19}) ns$'
