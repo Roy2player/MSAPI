@@ -12,8 +12,28 @@ description: "Naming conventions and code formatting expectations"
 - Non-static abstraction fields must use the `m_` prefix.
 - Thread-local variables must use the `t_` prefix.
 - Boolean flags should be named so they read as questions at the point of use, for example `m_isRunning` or `m_hasData`.
-- Code formatting must follow /.clang-format.
-- Markdown formatting must follow /.mdlrc.
+- C++ and JavaScript formatting must follow [`.clang-format`](../.clang-format).
+- Markdown formatting must follow [`.mdlrc`](../.mdlrc).
+
+## GNU Make
+
+- Each recipe line must start with a literal tab. Leading tabs must be reserved for recipes. See the [formatting recipes](../make/format.mk) for examples.
+- Nested Make directives and assignments must use four spaces per indentation level. Align `else` and `endif` with the opening conditional.
+- Complex expressions should be split across lines at logical boundaries. Outside recipes, continuation lines must use four spaces per level. The continuation backslash must be the last character on the line.
+- Targets that represent actions or groups of targets must be declared in `.PHONY` immediately before the corresponding rule or group of rules. File targets must stay out of `.PHONY`.
+- Related rules should stay together, with one blank line between logical blocks.
+
+The [test rules](../make/tests.mk) group the unit and integration executables for each suite under one target.
+
+```makefile
+SUITE_TARGETS := $(addprefix test-,$(SUITES))
+
+.PHONY: $(SUITE_TARGETS)
+$(foreach suite,$(SUITES), \
+    $(eval test-$(suite): \
+        $(filter tests/unit/$(suite)/%,$(UNIT_TESTS)) \
+        $(filter tests/integration/$(suite)/%,$(INTEGRATION_TESTS))))
+```
 
 ## Statement grouping
 

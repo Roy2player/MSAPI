@@ -921,7 +921,7 @@ void Manager::CheckVforkedApps()
 	std::shared_ptr<CreatedAppData> createdAppData;
 
 	while (true) {
-		pid = waitpid(-1, nullptr, WNOHANG);
+		pid = waitpid(-1, &status, WNOHANG);
 		if (pid == 0) {
 			return;
 		}

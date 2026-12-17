@@ -5,10 +5,18 @@ on:
     branches: [ "master" ]
     paths:
       - '**.md'
+      - '.mdlrc'
+      - 'Makefile'
+      - 'make/format.mk'
+      - '.github/workflows/markdown_check.yml'
   pull_request:
     branches: [ "master" ]
     paths:
       - '**.md'
+      - '.mdlrc'
+      - 'Makefile'
+      - 'make/format.mk'
+      - '.github/workflows/markdown_check.yml'
 
 permissions:
   contents: read
@@ -20,10 +28,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install markdownlint
+      - name: Install markdownlint and GNU Make
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends markdownlint
+          sudo apt-get install -y --no-install-recommends markdownlint make
 
       - name: Check all tracked Markdown files
-        run: git ls-files -z -- '*.md' | xargs -0 -r mdl
+        run: make check-markdown

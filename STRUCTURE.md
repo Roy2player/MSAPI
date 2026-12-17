@@ -11,16 +11,18 @@ MSAPI/
 ├── apps/
 │   └── <application>/
 ├── bash/
+├── build/
+    └── <profile>/
+        └── <configuration>/
 ├── guidelines/
 ├── library/
 │   ├── build/
-│   │   ├── CMakeLists.txt
-│   │   └── CMakeListsCommonOptions.txt
 │   └── source/
 │       ├── help/
 │       ├── protocol/
 │       ├── server/
 │       └── test/
+├── make/
 ├── processes/
 ├── tests/
 │   ├── integration/
@@ -33,6 +35,7 @@ MSAPI/
 ├── AGENTS.md
 ├── CONTRIBUTING.md
 ├── LICENSE.md
+├── Makefile
 ├── PHILOSOPHY.md
 ├── README.md
 └── STRUCTURE.md
@@ -40,7 +43,7 @@ MSAPI/
 
 ## Layout
 
-Each native application and each C++ test suite has its own source directory and CMake project.
+Each native application and each C++ test suite has its own source directory. The [root Makefile](Makefile) builds them all.
 
 ### Application
 
@@ -49,7 +52,7 @@ General layout for a native application project within the `apps/` directory:
 ```text
 apps/<application>/
 ├── build/
-│   └── CMakeLists.txt
+│   └── <executable>
 ├── data/ # Application-specific data files
 ├── logs/ # Application-specific log files
 ├── source/
@@ -69,7 +72,7 @@ Unit suites live under `tests/unit/<component>/`, and integration suites live un
 ```text
 tests/<category>/<suite>/
 ├── build/
-│   └── CMakeLists.txt
+│   └── <executable>
 └── source/
     └── main.cpp
 ```
