@@ -7,31 +7,24 @@ MSAPI is a modular, high-performance C++26 library for building Linux-based micr
 - ✅ Is well covered by unit and end-to-end tests.
 
 [PHILOSOPHY.md](PHILOSOPHY.md) - Describes the vision, conceptual foundations, and engineering reasoning behind the project.
+
 [STRUCTURE.md](STRUCTURE.md) - Overview of the project structure and organization.
 
-## 🔧 Building
+## 🏁 Easy start
 
 To build library follow next simple steps:
 
 ```bash
-cd library/build
-cmake -DCMAKE_BUILD_TYPE=Release .
-cmake --build . -j $(nproc)
+make -j"$(nproc)" MSAPI_BUILD_PROFILE=Fast check
+make -j"$(nproc)" MSAPI_BUILD_PROFILE=Release library
 ```
 
-- ***Build system:*** CMake 3.13+
+- ***Build system:*** GNU Make
 - ***Compiler:*** GCC 16.2.1+
 - ***Runtime:*** Linux (POSIX threads, Linux sockets)
 - Pure C++ standard library
 
-Number of bash scripts are available in the [bash/](bash/) folder to simplify building process and performance analysis.
-
-- ***MSAPI_PATH*** variable should be set to the root of the MSAPI repository.
-- ***MSAPI_BUILD_PROFILE*** selects `Fast` which disables forced inlining for short edit-build-test cycles, `Debug` and `Release` keep forced inlining enabled by default. The scripts default to `Debug`.
-- ***MSAPI_ALWAYS_INLINE*** accepts `YES` or `NO` to override forced inlining for the library, apps and tests.
-- ***MSAPI_GCC*** can specify the GCC compiler to be used.
-
-See [CMakeListsCommonOptions.txt](library/build/CMakeListsCommonOptions.txt) for more details.
+See the [Building](#-building) section below for additional information.
 
 ## 🧩 Features & structure
 
@@ -126,6 +119,51 @@ MSAPI frontend provides a modular set of views for managing, configuring, and in
 - [**Grid column settings view:**](apps/manager/web/js/views/gridColumnSettingsView.js) Offers a settings panel for grid columns, including alignment, sorting, and filtering options.
 - [**Account:**](apps/manager/web/js/views/account.js) View to display logging and sign up forms, manage account and its information.
 - [**Palette:**](apps/manager/web/js/views/palette.js) Compares existing light and dark color tokens with interactive UI examples.
+
+## 🔧 Building
+
+Use the following targets with `make` to build the library, applications, and tests:
+
+| Target | Action |
+| --- | --- |
+| all (default) | Build the shared library, Manager and all native test executables. |
+| library | Build the shared library. |
+| apps or manager | Build the library and the Manager application. |
+| tests, unit, integration | Build all test suites or one category. |
+| run-tests | Build and run all native tests. |
+| check | Build everything and run all native tests. |
+| test-\<suite> | Build and run a suite. If suite has both integration and unit tests, run both - to specify one, use **test-\<type>-\<suite>**. |
+| clean | Remove the build cache and generated binaries across all profiles. Logs and application data are preserved. |
+| format | Apply [clang-format](.clang-format) in place to C++ and JavaScript files, including untracked sources. |
+| check-format | Run both checks without modifying files. |
+| check-clang-format | Check C++ and JavaScript formatting. |
+| check-markdown | Check Markdown files tracked by Git with `mdl` and [.mdlrc](.mdlrc). |
+
+### Build options
+
+Set these variables in the environment or on the Make command line:
+
+- **MSAPI_BUILD_PROFILE** selects Debug (default, sanitizers and debug symbols), Fast (short edit-build-test cycles) or Release (native optimization and LTO).
+- **MSAPI_ALWAYS_INLINE** defaults to AUTO, which enables forced inlining in Debug and Release and disables it in Fast. Set YES or NO to override the profile for all targets.
+- **MSAPI_DEBUG_VAR_TRACKING** applies only to Debug and defaults to YES. Use NO to disable assignment tracking with the -fno-var-tracking-assignments compiler flag.
+- **MSAPI_GCC** selects the C++ compiler. Make also accepts **CXX** and defaults to g++-16. See [options](make/options.mk) for the flags.
+
+### Optional Bash scripts
+
+The [build scripts](bash/) print START and a final SUCCESS or FAIL for one Make invocation.
+
+| Script | Make target |
+| --- | --- |
+| [**buildLib.sh**](bash/buildLib.sh) | library |
+| [**buildApps.sh**](bash/buildApps.sh) | apps |
+| [**executeTests.sh**](bash/executeTests.sh) | run-tests |
+| [**test.sh**](bash/test.sh) | check |
+
+The scripts locate the repository relative to their own directory unless **MSAPI_PATH** is set. By default they use all processors - set **MAKEFLAGS** to override this.
+
+#### Performance Analyzer
+
+To check the performance of some target, use [**performanceAnalyzer.sh**](bash/performanceAnalyzer.sh). That can be useful for checking hypothetical performance regressions or improvements during development.
 
 ## ⚖️ License
 

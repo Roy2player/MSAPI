@@ -13,15 +13,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install clang-format
+      - name: Install clang-format 18.1.8 and GNU Make
         run: |
+          # Ubuntu 24.04 ships 18.1.3, which formats some C++ expressions differently.
+          sudo curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o /etc/apt/keyrings/llvm.asc
+          echo 'deb [signed-by=/etc/apt/keyrings/llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-18 main' \
+            | sudo tee /etc/apt/sources.list.d/llvm-18.list
           sudo apt-get update
-          wget https://apt.llvm.org/llvm.sh
-          chmod +x llvm.sh
-          sudo ./llvm.sh 18
+          sudo apt-get install -y --no-install-recommends 'clang-format-18=1:18.1.8~*' make
           clang-format-18 --version
 
       - name: Run clang-format check
-        run: |
-          find . -type f \( -iname "*.cpp" -o -iname "*.h" -o -iname "*.hpp" -o -iname "*.js" -o -iname "*.inl" \) -not -path "*/CMakeFiles/*" -not -path "*/build/*" -print0 \
-            | xargs -0 -r clang-format-18 --dry-run --Werror --style=file:${{ github.workspace }}/.clang-format --verbose
+        run: make check-clang-format

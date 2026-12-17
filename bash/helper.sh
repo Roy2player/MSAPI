@@ -1,5 +1,5 @@
-#!/bin/bash/
-#Includes useful functions for the build scripts
+#!/bin/bash
+# Shared helpers for the MSAPI build scripts.
 
 VIOLET="\033[0;35m"
 GREEN="\033[0;32m"
@@ -15,25 +15,40 @@ CheckArgumentsNumber() {
 
     if [ $1 -ne $2 ]
     then
-        echo -e "${RED}FAIL:${ENDOLOR} CheckArgumentsNumber: wrong number of arguments. Expected: ${1}, actual: ${2}"
+        echo -e "${RED}FAIL:${ENDCOLOR} CheckArgumentsNumber: wrong number of arguments. Expected: ${1}, actual: ${2}"
         return 1
     fi
 
     return 0
 }
 
-RunCommand() {
-    CheckArgumentsNumber 2 $#
+RunWithStatus() {
+    local task=$1 status=0
+    shift
 
-    echo -e "${VIOLET}START:${ENDCOLOR} ${2}"
-    bash -c "set -o pipefail; ${1}"
-    if [ $? -ne 0 ]
-    then
-            echo -e "${RED}FAIL:${ENDCOLOR} ${2}"
-            return 1
+    printf '%bSTART:%b %s\n' "$VIOLET" "$ENDCOLOR" "$task"
+    "$@" || status=$?
+    if (( status != 0 )); then
+        printf '%bFAIL:%b %s (exit %d)\n' "$RED" "$ENDCOLOR" "$task" "$status" >&2
+        return "$status"
     fi
-    echo -e "${GREEN}SUCCESS:${ENDCOLOR} ${2}"
-    return 0
+    printf '%bSUCCESS:%b %s\n' "$GREEN" "$ENDCOLOR" "$task"
+}
+
+# Keep RunCommand "command | pipeline" "description" for interactive use.
+RunCommand() {
+    CheckArgumentsNumber 2 "$#" || return 1
+    RunWithStatus "$2" bash -o pipefail -c "$1"
+}
+
+RunMake() {
+    local root=${MSAPI_PATH:-$(dirname -- "${BASH_SOURCE[0]}")/..}
+    local -a options=(-C "$root")
+    if [[ -z ${MAKEFLAGS:-} ]]; then
+        options+=(-j"$(nproc)")
+    fi
+
+    RunWithStatus "make $*" make "${options[@]}" "$@"
 }
 
 ExitIfError() {
