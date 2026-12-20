@@ -19,7 +19,7 @@
 #ifndef MSAPI_STANDARD_TYPE_INL
 #define MSAPI_STANDARD_TYPE_INL
 
-#include "log.h"
+#include "log.inl"
 
 namespace MSAPI {
 

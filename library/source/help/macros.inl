@@ -35,4 +35,6 @@
 #define FORCE_INLINE inline __attribute__((__unused__))
 #endif
 
+#define U(x) static_cast<std::underlying_type_t<decltype(x)>>(x)
+
 #endif // MSAPI_MACROS_INL

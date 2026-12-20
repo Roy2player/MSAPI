@@ -21,7 +21,7 @@
 
 #include "../help/helper.h"
 #include "../help/lock.inl"
-#include "../help/log.h"
+#include "../help/log.inl"
 #include "../help/table.h"
 #include <thread>
 #include <vector>

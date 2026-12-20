@@ -21,7 +21,7 @@
 #ifndef MSAPI_DIAGNOSTIC_INL
 #define MSAPI_DIAGNOSTIC_INL
 
-#include "log.h"
+#include "log.inl"
 #include <string>
 
 namespace MSAPI {

@@ -60,7 +60,7 @@
 #define MSAPI_PROTOCOL_OBJECT_INL
 
 #include "../help/autoClearPtr.inl"
-#include "../help/log.h"
+#include "../help/log.inl"
 #include "../server/application.h"
 #include "../server/connection.inl"
 #include "../server/recvBuffer.inl"

@@ -19,7 +19,7 @@
 #ifndef MSAPI_CONTINUOUS_ALLOCATOR_INL
 #define MSAPI_CONTINUOUS_ALLOCATOR_INL
 
-#include "log.h"
+#include "log.inl"
 #include <atomic>
 #include <limits>
 #include <memory>

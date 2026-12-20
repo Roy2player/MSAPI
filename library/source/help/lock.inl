@@ -19,7 +19,7 @@
 #ifndef MSAPI_LOCK_INL
 #define MSAPI_LOCK_INL
 
-#include "log.h"
+#include "log.inl"
 #include <sys/socket.h>
 
 namespace MSAPI {

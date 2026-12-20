@@ -19,7 +19,7 @@
 #ifndef MSAPI_AUTO_CLEAR_PTR_INL
 #define MSAPI_AUTO_CLEAR_PTR_INL
 
-#include "log.h"
+#include "log.inl"
 #include <cstring>
 
 namespace MSAPI {

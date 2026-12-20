@@ -16,7 +16,7 @@
  * Required Notice: MSAPI, copyright © 2021–2026 Maksim Andreevich Leonov, msapi.info@mail.ru
  */
 
-#include "log.h"
+#include "log.inl"
 #include <cstring>
 #include <iomanip>
 #include <sstream>

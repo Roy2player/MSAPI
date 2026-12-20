@@ -19,7 +19,7 @@
 #include "http.h"
 #include "../help/helper.h"
 #include "../help/io.inl"
-#include "../help/log.h"
+#include "../help/log.inl"
 #include "../help/sha1.inl"
 #include "../server/application.h"
 #include <charconv>

@@ -26,7 +26,7 @@
 #ifndef MSAPI_PROTOCOL_HTTP_H
 #define MSAPI_PROTOCOL_HTTP_H
 
-#include "../help/log.h"
+#include "../help/log.inl"
 #include "../server/recvBuffer.inl"
 #include "webSocket.inl"
 #include <iostream>

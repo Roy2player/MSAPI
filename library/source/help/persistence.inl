@@ -25,7 +25,7 @@
 #include "basicSString.inl"
 #include "io.inl"
 #include "lock.inl"
-#include "log.h"
+#include "log.inl"
 #include <algorithm>
 #include <format>
 #include <optional>

@@ -19,7 +19,7 @@
 #ifndef MSAPI_PROTOCOL_DATA_HEADER_H
 #define MSAPI_PROTOCOL_DATA_HEADER_H
 
-#include "../help/log.h"
+#include "../help/log.inl"
 #include <iostream>
 
 namespace MSAPI {

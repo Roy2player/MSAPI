@@ -19,7 +19,7 @@
 #ifndef MSAPI_BASIC_SSTRING_INL
 #define MSAPI_BASIC_SSTRING_INL
 
-#include "log.h"
+#include "log.inl"
 #include <cstring>
 #include <limits>
 

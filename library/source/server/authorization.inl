@@ -37,7 +37,7 @@
 #include "../help/helper.h"
 #include "../help/io.inl"
 #include "../help/lock.inl"
-#include "../help/log.h"
+#include "../help/log.inl"
 #include "../help/sha256.inl"
 #include <cctype>
 #include <random>

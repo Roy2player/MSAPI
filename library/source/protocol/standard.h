@@ -30,7 +30,7 @@
 #ifndef MSAPI_PROTOCOL_STANDARD_H
 #define MSAPI_PROTOCOL_STANDARD_H
 
-#include "../help/log.h"
+#include "../help/log.inl"
 #include "../help/standardType.inl"
 #include "../help/table.h"
 #include "../server/connection.inl"

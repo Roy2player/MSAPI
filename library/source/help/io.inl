@@ -21,7 +21,7 @@
 #ifndef MSAPI_IO_INL
 #define MSAPI_IO_INL
 
-#include "log.h"
+#include "log.inl"
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
