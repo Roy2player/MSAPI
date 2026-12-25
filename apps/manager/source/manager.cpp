@@ -142,14 +142,14 @@ void Manager::HandleBuffer(MSAPI::RecvBuffer& recvBuffer)
 	MSAPI::DataHeader header{ recvBuffer.GetBuffer() };
 	MSAPI_HANDLER_HTTP_PRESET;
 
-	LOG_ERROR("Unknown protocol: " + header.ToString());
+	LOG_ERROR("Unknown protocol: {}", header.ToString());
 }
 
 void Manager::HandleHttp(
 	const std::shared_ptr<MSAPI::Connection::Data>& connectionData, const MSAPI::Protocol::HTTP::Data& data)
 {
 	const std::string& url{ data.GetUrl() };
-	LOG_DEBUG("Request url: " + url + ", version: " + data.GetVersion());
+	LOG_DEBUG("Request url: {}, version: {}", url, data.GetVersion());
 	if (data.GetTypeMessage() != "GET") {
 		(void)data.Send404(connectionData->GetConnection(), /*body=*/"", /*contentType=*/"",
 			MSAPI::Protocol::HTTP::KEEP_CONNECTION_ALIVE);
@@ -258,7 +258,7 @@ void Manager::HandleRunRequest()
 		return;
 	}
 
-	LOG_INFO("List of apps is applied: " + appsJson.ToString());
+	LOG_INFO("List of apps is applied: {}", appsJson.ToString());
 
 	size_t appId{};
 	for (const auto& node : *value) {
@@ -305,14 +305,14 @@ void Manager::HandleRunRequest()
 		auto it{ m_hashToInstalledAppData.find(appId) };
 		if (it == m_hashToInstalledAppData.end()) {
 			if (viewValue == nullptr) {
-				LOG_INFO("New app registered: " + *appValue + ", id: " + _S(appId) + ", bin: " + *binValue);
+				LOG_INFO("New app registered: {}, id: {}, bin: {}", *appValue, appId, *binValue);
 				m_hashToInstalledAppData.emplace(
 					std::move(appId), std::make_shared<InstalledAppData>(*appValue, *binValue));
 				continue;
 			}
 
-			LOG_INFO("New app registered: " + *appValue + ", id: " + _S(appId) + ", bin: " + *binValue
-				+ ", parameter with port for view: " + _S(static_cast<int32_t>(*viewValue)));
+			LOG_INFO("New app registered: {}, id: {}, bin: {}, parameter with port for view: {}", *appValue, appId,
+				*binValue, *viewValue);
 			m_hashToInstalledAppData.emplace(
 				std::move(appId), std::make_shared<InstalledAppData>(*appValue, *binValue, *viewValue));
 			continue;
@@ -320,14 +320,14 @@ void Manager::HandleRunRequest()
 
 		// Is not supported
 		if (it->second->bin != *binValue) {
-			LOG_INFO("For app: " + *appValue + " bin path changed from " + it->second->bin + " to " + *binValue);
+			LOG_INFO("For app: {} bin path changed from {} to {}", *appValue, it->second->bin, *binValue);
 			it->second->bin = *binValue;
 			continue;
 		}
 
 		if (viewValue != nullptr && it->second->viewPortParameter != *viewValue) {
-			LOG_INFO("For app: " + *appValue + " view port changed from " + _S(it->second->viewPortParameter) + " to "
-				+ _S(*viewValue));
+			LOG_INFO(
+				"For app: {} view port changed from {} to {}", *appValue, it->second->viewPortParameter, *viewValue);
 			it->second->viewPortParameter = *viewValue;
 		}
 	}
@@ -401,7 +401,7 @@ void Manager::HandleParameters(const std::shared_ptr<MSAPI::Connection::Data>& c
 		const MSAPI::Lock::AtomicRW::Guard<MSAPI::Lock::READ> _{ m_portToCreatedAppLock };
 		auto createdAppDataIt{ m_portToCreatedApp.find(*port) };
 		if (createdAppDataIt == m_portToCreatedApp.end()) {
-			LOG_ERROR("App with port: " + _S(port) + " is not found");
+			LOG_ERROR("App with port: {} is not found", *port);
 			return;
 		}
 
@@ -409,7 +409,7 @@ void Manager::HandleParameters(const std::shared_ptr<MSAPI::Connection::Data>& c
 	}
 
 	if (createdAppData->connectionData == nullptr) {
-		LOG_DEBUG("First parameters update from app: " + createdAppData->appData->type + ", port: " + _S(port));
+		LOG_DEBUG("First parameters update from app: {}, port: {}", createdAppData->appData->type, *port);
 		createdAppData->connectionData = connectionData;
 
 		if (createdAppData->appData->metadata.empty()) {
@@ -417,7 +417,7 @@ void Manager::HandleParameters(const std::shared_ptr<MSAPI::Connection::Data>& c
 		}
 	}
 	else {
-		LOG_DEBUG("Parameters update from app: " + createdAppData->appData->type + ", port: " + _S(port));
+		LOG_DEBUG("Parameters update from app: {}, port: {}", createdAppData->appData->type, *port);
 	}
 
 	// That looks like a shared library function, but uses table columns descriptors and can have locking
@@ -487,7 +487,7 @@ void Manager::HandleParameters(const std::shared_ptr<MSAPI::Connection::Data>& c
 							const MSAPI::Lock::AtomicRW::Guard<MSAPI::Lock::READ> _{ m_tableIdToColumnsLock };
 							const auto it{ m_tableIdToColumns.find(id) };
 							if (it == m_tableIdToColumns.end()) [[unlikely]] {
-								LOG_DEBUG("Columns for table with id: " + _S(id) + " are not found");
+								LOG_DEBUG("Columns for table with id: {} are not found", id);
 								std::format_to(backIt, "\"\"");
 								return;
 							}
@@ -548,7 +548,7 @@ void Manager::HandleMetadata(
 		}
 	}
 
-	LOG_DEBUG("Metadata update for app: " + createdAppData->appData->type);
+	LOG_DEBUG("Metadata update for app: {}", createdAppData->appData->type);
 	if (!createdAppData->appData->metadata.empty()) {
 		LOG_WARNING("Metadata for app: {} is already handled", createdAppData->hash);
 		return;
@@ -557,7 +557,7 @@ void Manager::HandleMetadata(
 	createdAppData->appData->metadata = metadata;
 	createdAppData->appData->metadataJson.Construct(metadata);
 	if (!createdAppData->appData->metadataJson.Valid()) {
-		LOG_ERROR("Metadata for app: " + createdAppData->appData->type + " is not valid");
+		LOG_ERROR("Metadata for app: {} is not valid", createdAppData->appData->type);
 		return;
 	}
 
@@ -581,8 +581,8 @@ void Manager::HandleMetadata(
 			uint64_t tableId{};
 			const auto error{ std::from_chars(keyStr.data(), keyStr.data() + keyStr.size(), tableId).ec };
 			if (error != std::errc{}) {
-				LOG_ERROR("Broken metadata, table id cannot be converted properly. Error: "
-					+ std::make_error_code(error).message());
+				LOG_ERROR("Broken metadata, table id cannot be converted properly. Error: {}",
+					std::make_error_code(error).message());
 				continue;
 			}
 
@@ -598,17 +598,17 @@ void Manager::HandleMetadata(
 			for (const auto& [columnId, columnMetadataNode] : columns->GetKeysAndValues()) {
 				const auto* columnMetadata{ std::get_if<MSAPI::Json>(&columnMetadataNode.GetValue()) };
 				if (columnMetadata == nullptr) {
-					LOG_ERROR("Broken metadata, impossible to find metadata of column id " + columnId
-						+ " in table id: " + _S(tableId) + ", connection id: " + _S(connectionData->GetConnectionId())
-						+ ", columns metadata: " + columns->ToString());
+					LOG_ERROR("Broken metadata, impossible to find metadata of column id {} in table id: {}, "
+							  "connection id: {}, columns metadata: {}",
+						columnId, tableId, connectionData->GetConnectionId(), columns->ToString());
 					continue;
 				}
 
 				const auto* type{ columnMetadata->GetValueType<std::string>("type") };
 				if (type == nullptr) {
-					LOG_ERROR("Broken metadata, absent or wrong type of column id " + columnId
-						+ " in table id: " + _S(tableId) + ", connection id: " + _S(connectionData->GetConnectionId())
-						+ ", column metadata: " + columnMetadata->ToString());
+					LOG_ERROR("Broken metadata, absent or wrong type of column id {} in table id: {}, connection id: "
+							  "{}, column metadata: {}",
+						columnId, tableId, connectionData->GetConnectionId(), columnMetadata->ToString());
 					continue;
 				}
 
@@ -685,22 +685,23 @@ void Manager::HandleMetadata(
 					columnTypes->emplace_back(MSAPI::StandardType::Type::Bool);
 				}
 				else {
-					LOG_ERROR("Broken metadata, unknown or unsupported type of column \"" + *type + "\" id " + columnId
-						+ " in table id: " + _S(tableId) + ", connection id: " + _S(connectionData->GetConnectionId())
-						+ ", column metadata: " + columnMetadata->ToString());
+					LOG_ERROR("Broken metadata, unknown or unsupported type of column \"{}\" id {} in table id: {}, "
+							  "connection id: {}, column metadata: {}",
+						*type, columnId, tableId, connectionData->GetConnectionId(), columnMetadata->ToString());
 				}
 			}
 
 			if (columnTypes->empty()) [[unlikely]] {
-				LOG_ERROR("Broken metadata, impossible to find any column type in table id: " + _S(tableId)
-					+ ", connection id: " + _S(connectionData->GetConnectionId()) + ", JSON: " + node.ToString());
+				LOG_ERROR(
+					"Broken metadata, impossible to find any column type in table id: {}, connection id: {}, JSON: {}",
+					tableId, connectionData->GetConnectionId(), node.ToString());
 				continue;
 			}
 
 			const MSAPI::Lock::AtomicRW::Guard<MSAPI::Lock::WRITE> _{ m_tableIdToColumnsLock };
 			m_tableIdToColumns.emplace(tableId, std::move(columnTypes));
-			LOG_DEBUG("Columns for table with id: " + _S(tableId)
-				+ " are found, connection id: " + _S(connectionData->GetConnectionId()));
+			LOG_DEBUG("Columns for table with id: {} are found, connection id: {}", tableId,
+				connectionData->GetConnectionId());
 		}
 	} };
 
@@ -752,7 +753,7 @@ uint16_t Manager::CreateApp(const uint64_t hash, const MSAPI::Json& parameters, 
 		installedAppData = it->second;
 	}
 
-	LOG_DEBUG("Creating app: " + installedAppData->type + ", id: " + _S(hash) + " from " + installedAppData->bin);
+	LOG_DEBUG("Creating app: {}, id: {} from {}", installedAppData->type, hash, installedAppData->bin);
 
 	auto ip{ htobe32(INADDR_LOOPBACK) };
 	const auto* parametersIp{ parameters.GetValue("ip") };
@@ -792,7 +793,7 @@ uint16_t Manager::CreateApp(const uint64_t hash, const MSAPI::Json& parameters, 
 	if (port == 0) {
 		port = m_portGenerator.Get();
 		if (port == 0) [[unlikely]] {
-			error = "Cannot generate an unique port for app: " + installedAppData->type + ", id: " + _S(hash);
+			error = std::format("Cannot generate an unique port for app: {}, id: {}", installedAppData->type, hash);
 			LOG_ERROR(error);
 			return 0;
 		}
@@ -853,7 +854,7 @@ uint16_t Manager::CreateApp(const uint64_t hash, const MSAPI::Json& parameters, 
 		"\"{}\",\"logInFile\":\"{}\",\"separateDaysLogging\":\"{}\"}}",
 		name, ip, port, GetListenPort(), logLevel, logInConsole, logInFile, separateDaysLogging) };
 
-	LOG_DEBUG("Parameters: " + normalizedParameters);
+	LOG_DEBUG("Parameters: {}", normalizedParameters);
 
 	const pid_t pid{ vfork() };
 	if (pid < 0) {
@@ -866,7 +867,7 @@ uint16_t Manager::CreateApp(const uint64_t hash, const MSAPI::Json& parameters, 
 
 	// Parent process
 	if (pid > 0) {
-		LOG_INFO("App: " + installedAppData->type + ", id: " + _S(hash) + " created with pid: " + _S(pid));
+		LOG_INFO("App: {}, id: {} created with pid: {}", installedAppData->type, hash, pid);
 		auto createdAppData{ std::make_shared<CreatedAppData>(hash, pid, installedAppData) };
 		{
 			const MSAPI::Lock::AtomicRW::Guard<MSAPI::Lock::WRITE> _{ m_portToCreatedAppLock };
@@ -932,11 +933,11 @@ void Manager::CheckVforkedApps()
 			}
 
 			if (errno == EINTR) {
-				LOG_DEBUG("Waitpid error №" + _S(errno) + ": " + std::strerror(errno));
+				LOG_DEBUG("Waitpid error №{}: {}", errno, std::strerror(errno));
 				continue;
 			}
 
-			LOG_WARNING("Waitpid error №" + _S(errno) + ": " + std::strerror(errno));
+			LOG_WARNING("Waitpid error №{}: {}", errno, std::strerror(errno));
 			return;
 		}
 
@@ -958,12 +959,12 @@ void Manager::CheckVforkedApps()
 		}
 
 		if (WIFEXITED(status)) {
-			LOG_INFO("App: " + createdAppData->appData->type + ", port: " + _S(port)
-				+ " with pid: " + _S(createdAppData->pid) + " is terminated with status: " + _S(WEXITSTATUS(status)));
+			LOG_INFO("App: {}, port: {} with pid: {} is terminated with status: {}", createdAppData->appData->type,
+				port, createdAppData->pid, WEXITSTATUS(status));
 		}
 		else {
-			LOG_INFO("App: " + createdAppData->appData->type + ", port: " + _S(port)
-				+ " with pid: " + _S(createdAppData->pid) + " is terminated");
+			LOG_INFO("App: {}, port: {} with pid: {} is terminated", createdAppData->appData->type, port,
+				createdAppData->pid);
 		}
 
 		{

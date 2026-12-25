@@ -119,7 +119,7 @@ public:
 	{
 		using S = std::remove_cv_t<std::remove_reference_t<T>>;
 		if (m_data.find(key) != m_data.end()) {
-			LOG_WARNING("Setting of data has been interrupted, data with key " + _S(key) + " already exist");
+			LOG_WARNING("Setting of data has been interrupted, data with key {} already exist", key);
 			return;
 		}
 

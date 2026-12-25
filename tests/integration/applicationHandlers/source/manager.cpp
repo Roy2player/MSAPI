@@ -32,7 +32,7 @@ void Manager::HandleBuffer(MSAPI::RecvBuffer& recvBuffer)
 		return;
 	}
 
-	LOG_ERROR("Unexpected buffer received: " + header.ToString());
+	LOG_ERROR("Unexpected buffer received: {}", header.ToString());
 	m_unhandledActions.IncrementActionsNumber();
 }
 

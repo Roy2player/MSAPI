@@ -49,7 +49,7 @@ Definitions
 
 FORCE_INLINE [[nodiscard]] bool ObjectProtocol()
 {
-	LOG_INFO("MSAPI INTEGRATION TEST: Object protocol");
+	LOG_INFO("MSAPI INTEGRATION TEST Object protocol");
 
 	// Distributor
 	auto distributorPtr{ MSAPI::Daemon<ObjectDistributor>::Create("Distributor") };

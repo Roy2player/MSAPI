@@ -58,7 +58,7 @@ void HTTPServer::HandleBuffer(MSAPI::RecvBuffer& recvBuffer)
 	MSAPI::ActionsCounter::IncrementActionsNumber();
 	MSAPI::DataHeader header{ recvBuffer.GetBuffer() };
 	MSAPI_HANDLER_HTTP_PRESET
-	LOG_ERROR("Unknown protocol: " + header.ToString());
+	LOG_ERROR("Unknown protocol: {}", header.ToString());
 }
 
 void HTTPServer::HandleHttp(
@@ -82,7 +82,7 @@ void HTTPServer::HandleHttp(
 
 	m_HTTPData = data;
 	const std::string& url{ data.GetUrl() };
-	LOG_DEBUG("Request url: " + url + ", version: " + data.GetVersion());
+	LOG_DEBUG("Request url: {}, version: {}", url, data.GetVersion());
 	if (const auto& type{ data.GetTypeMessage() }; type != "GET") {
 		(void)data.Send404(connectionData->GetConnection(), "{\"Error\":\"Method \"" + type + "\" not allowed\"}",
 			"application/json", MSAPI::Protocol::HTTP::KEEP_CONNECTION_ALIVE);

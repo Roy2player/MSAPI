@@ -54,11 +54,11 @@ void ObjectDistributor::HandleBuffer(MSAPI::RecvBuffer& recvBuffer)
 		}
 
 		m_unhandledActions.IncrementActionsNumber();
-		LOG_ERROR("Unknown object protocol data: " + data.ToString());
+		LOG_ERROR("Unknown object protocol data: {}", data.ToString());
 	}
 
 	m_unhandledActions.IncrementActionsNumber();
-	LOG_ERROR("Unknown protocol: " + header.ToString());
+	LOG_ERROR("Unknown protocol: {}", header.ToString());
 }
 
 void ObjectDistributor::SetInstrument(const InstrumentStructure& instrument)

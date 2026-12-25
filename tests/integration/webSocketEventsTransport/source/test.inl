@@ -50,7 +50,7 @@ Free
 
 FORCE_INLINE [[nodiscard]] bool WebSocketEventsTransport()
 {
-	LOG_INFO("MSAPI INTEGRATION TEST: WebSocket events transport");
+	LOG_INFO("MSAPI INTEGRATION TEST WebSocket events transport");
 
 	MSAPI::Test::Test t;
 

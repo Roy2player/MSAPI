@@ -140,21 +140,6 @@ public:
 	Daemon& operator=(Daemon&&) = delete;
 
 	/**************************
-	 * @brief Open a TCP socket connection.
-	 *
-	 * @param port Connection port.
-	 * @param domain Domain to connect.
-	 *
-	 * @return Id of new connection or empty if something went wrong.
-	 *
-	 * @todo Check if domain is valid and if it is IP (mean ConnectionToDomainOrIp).
-	 * @todo Store by port/ip 64-bit value
-	 *
-	 * @todo Add tests coverage.
-	 */
-	FORCE_INLINE [[nodiscard]] std::optional<int> ConnectToDomain(uint16_t port, const std::string& domain);
-
-	/**************************
 	 * @brief Start main Server process in new separated pthread, waiting until it is running or stopped. Port will be
 	 * free only when Daemon is destroyed.
 	 *
@@ -259,25 +244,6 @@ template <typename T> FORCE_INLINE Daemon<T>::~Daemon()
 		m_application.Server::Stop();
 		PORTS.erase(m_appData.GetPort());
 	}
-}
-
-template <typename T>
-FORCE_INLINE [[nodiscard]] std::optional<int> Daemon<T>::ConnectToDomain(
-	[[maybe_unused]] const uint16_t port, [[maybe_unused]] const std::string& domain)
-{
-	// Legacy function is not used, but contain some context. Let's keep it.
-	//
-	// int id;
-	// do {
-	// 	id = m_connectionIdGenerator.fetch_add(1, std::memory_order_relaxed);
-	// } while (m_connectionsDataToId.find(id) != m_connectionsDataToId.end());
-	// LOG_INFO("Daemon is connecting to domain: " + domain + ", id: " + _S(id));
-	// if (!m_application->ConnectOpen(id, inet_addr(Helper::DomainToIp(domain.c_str()).c_str()), port, false)) {
-	// 	return {};
-	// }
-	// m_connectionsDataToId.insert({ id, { port, domain } });
-	// return id;
-	return {};
 }
 
 template <typename T> FORCE_INLINE [[nodiscard]] bool Daemon<T>::Start(const uint32_t ip, const uint16_t port)

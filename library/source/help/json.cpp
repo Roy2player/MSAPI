@@ -84,7 +84,7 @@ void Json::Construct(const std::string_view body)
 			if (body[index] != ' ' && body[index] != '\n' && body[index] != '\t' && body[index] != ','
 				&& body[index] != '{' && body[index] != '}' && body[index] != '[' && body[index] != ']') {
 
-				LOG_DEBUG("Unexpected symbol between key and value: " + body[index]);
+				LOG_DEBUG("Unexpected symbol between key and value: {}", body[index]);
 				return;
 			}
 
@@ -167,8 +167,8 @@ void Json::Construct(const std::string_view body)
 		short exponent{};                                                                                              \
 		error = std::from_chars(body.data() + exponentStart, body.data() + exponentEnd - exponentStart, exponent).ec;  \
 		if (error != std::errc{}) {                                                                                    \
-			LOG_ERROR("Cannot convert exponent string to short. Start index: " + _S(exponentStart)                     \
-				+ ", end: " + _S(exponentEnd) + ". Error: " + std::make_error_code(error).message());                  \
+			LOG_ERROR("Cannot convert exponent string to short. Start index: {}, end: {}. Error: {}", exponentStart,   \
+				exponentEnd, std::make_error_code(error).message());                                                   \
 			return;                                                                                                    \
 		}                                                                                                              \
                                                                                                                        \
@@ -210,8 +210,8 @@ void Json::Construct(const std::string_view body)
 					double number{};                                                                                   \
 					auto error{ std::from_chars(value.data(), value.data() + value.size(), number).ec };               \
 					if (error != std::errc{}) {                                                                        \
-						LOG_ERROR("Cannot convert string to double: " + value                                          \
-							+ ". Error: " + std::make_error_code(error).message());                                    \
+						LOG_ERROR("Cannot convert string to double: {}. Error: {}", value,                             \
+							std::make_error_code(error).message());                                                    \
 						return;                                                                                        \
 					}                                                                                                  \
 					TMP_MSAPI_JSON_EMPLACE_NUMBER(double);                                                             \
@@ -220,8 +220,8 @@ void Json::Construct(const std::string_view body)
 					type number{};                                                                                     \
 					auto error{ std::from_chars(value.data(), value.data() + value.size(), number).ec };               \
 					if (error != std::errc{}) {                                                                        \
-						LOG_ERROR("Cannot convert string to " #type ": " + value                                       \
-							+ ". Error: " + std::make_error_code(error).message());                                    \
+						LOG_ERROR("Cannot convert string to " #type ": {}. Error: {}", value,                          \
+							std::make_error_code(error).message());                                                    \
 						return;                                                                                        \
 					}                                                                                                  \
 					TMP_MSAPI_JSON_EMPLACE_NUMBER(type);                                                               \
@@ -239,7 +239,7 @@ void Json::Construct(const std::string_view body)
 		if (body[index] == '-') {
 			value += body[index++];
 			if (index >= bodySize || !std::isdigit(body[index])) {
-				LOG_DEBUG("Unexpected symbol after '-', expected is a number: " + body[index]);
+				LOG_DEBUG("Unexpected symbol after '-', expected is a number: {}", body[index]);
 				return;
 			}
 			goto startNegativeNumber;
@@ -380,7 +380,7 @@ void Json::Construct(const std::string_view body)
 			break;
 		}
 
-		LOG_DEBUG("Unexpected symbol between value and key: " + body[index]);
+		LOG_DEBUG("Unexpected symbol between value and key: {}", body[index]);
 		return;
 	}
 
@@ -563,8 +563,8 @@ JsonNode::JsonNode(const std::string_view body, size_t begin, const size_t end)
 		short exponent{};                                                                                              \
 		error = std::from_chars(body.data() + exponentStart, body.data() + exponentEnd - exponentStart, exponent).ec;  \
 		if (error != std::errc{}) {                                                                                    \
-			LOG_ERROR("Cannot convert exponent string to short. Start index: " + _S(exponentStart)                     \
-				+ ", end: " + _S(exponentEnd) + ". Error: " + std::make_error_code(error).message());                  \
+			LOG_ERROR("Cannot convert exponent string to short. Start index: {}, end: {}. Error: {}", exponentStart,   \
+				exponentEnd, std::make_error_code(error).message());                                                   \
 			return;                                                                                                    \
 		}                                                                                                              \
                                                                                                                        \
@@ -605,8 +605,8 @@ JsonNode::JsonNode(const std::string_view body, size_t begin, const size_t end)
 					double number{};                                                                                   \
 					auto error{ std::from_chars(value.data(), value.data() + value.size(), number).ec };               \
 					if (error != std::errc{}) {                                                                        \
-						LOG_ERROR("Cannot convert string to double: " + value                                          \
-							+ ". Error: " + std::make_error_code(error).message());                                    \
+						LOG_ERROR("Cannot convert string to double: {}. Error: {}", value,                             \
+							std::make_error_code(error).message());                                                    \
 						return;                                                                                        \
 					}                                                                                                  \
 					TMP_MSAPI_JSON_EMPLACE_NUMBER(double);                                                             \
@@ -615,8 +615,8 @@ JsonNode::JsonNode(const std::string_view body, size_t begin, const size_t end)
 					type number{};                                                                                     \
 					auto error{ std::from_chars(value.data(), value.data() + value.size(), number).ec };               \
 					if (error != std::errc{}) {                                                                        \
-						LOG_ERROR("Cannot convert string to " #type ": " + value                                       \
-							+ ". Error: " + std::make_error_code(error).message());                                    \
+						LOG_ERROR("Cannot convert string to " #type ": {}. Error: {}", value,                          \
+							std::make_error_code(error).message());                                                    \
 						return;                                                                                        \
 					}                                                                                                  \
 					TMP_MSAPI_JSON_EMPLACE_NUMBER(type);                                                               \
@@ -761,7 +761,7 @@ JsonNode::JsonNode(const std::string_view body, size_t begin, const size_t end)
 			break;
 		}
 
-		LOG_DEBUG("Unexpected symbol: " + body[begin]);
+		LOG_DEBUG("Unexpected symbol: {}", body[begin]);
 		return;
 	}
 

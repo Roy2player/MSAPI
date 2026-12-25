@@ -1038,7 +1038,10 @@ inline constexpr bool DIRECTLY{};
  * a message outside the macro, use IsLevelEnabled() with the same level. Write() bypasses level filtering.
  * @note Before the first Start() and after Stop() returns, the logger skips and counts TO_BUFFER writes until the
  * reader starts. These messages never enter the queue. DIRECTLY writes remain available.
- * @note Long queued messages span multiple records with an identical prefix. Other writers can insert records
+ * @note The writer captures the timestamp just before formatting the prefix, after evaluating the arguments
+ * and acquiring the first buffer slot (TO_BUFFER) or the output lock (DIRECTLY). Expensive arguments and
+ * waits for the slot or lock can make the timestamp later than the event.
+ * @note All parts of a long queued message share the same prefix and timestamp. Other writers can insert records
  * between parts. Each part counts as a separate write and read. If the next code point cannot fit after the
  * prefix, the logger records a buffer error and discards the remaining text. Earlier parts stay in the log.
  * @note Formatters and arguments must support repeated formatting. DIRECTLY formats the message once per

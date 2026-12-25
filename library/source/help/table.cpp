@@ -188,8 +188,8 @@ TableData::TableData(const std::list<JsonNode>& rows, const std::vector<Standard
 	void* buffer{ malloc(allocatedSize) };
 	if (buffer == nullptr) {
 		const auto error{ errno };
-		LOG_ERROR("Forming table data is interrupted. Cannot allocate memory for encoding table. Error №" + _S(error)
-			+ ": " + std::strerror(error));
+		LOG_ERROR("Forming table data is interrupted. Cannot allocate memory for encoding table. Error №{}: {}", error,
+			std::strerror(error));
 		return;
 	}
 	size_t offset{ sizeof(size_t) };
@@ -204,7 +204,7 @@ TableData::TableData(const std::list<JsonNode>& rows, const std::vector<Standard
 
 		if (rowArray->size() != columnTypes.size()) {
 			LOG_WARNING(
-				"Forming table data is interrupted. Row has unexpected number of columns: " + _S(rowArray->size()));
+				"Forming table data is interrupted. Row has unexpected number of columns: {}", rowArray->size());
 			free(buffer);
 			return;
 		}
@@ -215,8 +215,8 @@ TableData::TableData(const std::list<JsonNode>& rows, const std::vector<Standard
 		void* newBuffer{ realloc(buffer, allocatedSize) };                                                             \
 		if (newBuffer == nullptr) {                                                                                    \
 			const auto error{ errno };                                                                                 \
-			LOG_ERROR("Forming table data is interrupted. Cannot reallocate memory for encoding table. Error №"      \
-				+ _S(error) + ": " + std::strerror(error));                                                            \
+			LOG_ERROR("Forming table data is interrupted. Cannot reallocate memory for encoding table. Error №{}: {}", \
+				error, std::strerror(error));                                                                          \
 			free(buffer);                                                                                              \
 			return;                                                                                                    \
 		}                                                                                                              \
@@ -410,8 +410,8 @@ TableData::TableData(const std::list<JsonNode>& rows, const std::vector<Standard
 	void* newBuffer{ realloc(buffer, offset) };
 	if (newBuffer == nullptr) [[unlikely]] {
 		const auto error{ errno };
-		LOG_ERROR("Forming table data is interrupted. Cannot reallocate memory for encoding table. Error №" + _S(error)
-			+ ": " + std::strerror(error));
+		LOG_ERROR("Forming table data is interrupted. Cannot reallocate memory for encoding table. Error №{}: {}",
+			error, std::strerror(error));
 		free(buffer);
 		return;
 	}
@@ -581,7 +581,7 @@ std::string TableData::LookUpToJson(const std::vector<StandardType::Type>& colum
 		}
 
 		if (offset > m_bufferSize) {
-			LOG_ERROR("Buffer overflow during table data lookup: " + _S(offset) + " > " + _S(m_bufferSize));
+			LOG_ERROR("Buffer overflow during table data lookup: {} > {}", offset, m_bufferSize);
 			return {};
 		}
 

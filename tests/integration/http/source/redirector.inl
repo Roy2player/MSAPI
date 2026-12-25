@@ -289,7 +289,7 @@ FORCE_INLINE [[nodiscard]] bool ExpectRedirect(MSAPI::Test::Test& t, const uint1
 
 FORCE_INLINE [[nodiscard]] bool RedirectorProtocol()
 {
-	LOG_INFO("MSAPI INTEGRATION TEST: {}", "Independent HTTP redirector");
+	LOG_INFO("MSAPI INTEGRATION TEST Independent HTTP redirector");
 	MSAPI::Test::Test t;
 	const auto ports{ FindRedirectPorts() };
 	RETURN_IF_FALSE(ports[0] != 0 && ports[1] != 0 && ports[2] != 0);

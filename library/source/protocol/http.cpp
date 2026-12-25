@@ -430,8 +430,8 @@ Data::Data(MSAPI::RecvBuffer& recvBuffer)
 			contentLengthPtr->data(), contentLengthPtr->data() + contentLengthPtr->size(), contentLength)
 							  .ec };
 		if (error != std::errc{}) {
-			LOG_ERROR("Cannot convert string to size_t: " + *contentLengthPtr
-				+ ". Error: " + std::make_error_code(error).message());
+			LOG_ERROR("Cannot convert string to size_t: {}. Error: {}", *contentLengthPtr,
+				std::make_error_code(error).message());
 			return;
 		}
 
@@ -930,7 +930,7 @@ void IHandler::Collect(const std::shared_ptr<Connection::Data>& connectionData, 
 		return;
 	}
 
-	LOG_PROTOCOL("Application is not running. " + data.ToString());
+	LOG_PROTOCOL("Application is not running. {}", data.ToString());
 }
 
 /*---------------------------------------------------------------------------------

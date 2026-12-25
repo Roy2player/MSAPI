@@ -33,7 +33,7 @@ Timer::Event
 Timer::Event::Event(std::function<void(int*)> callback, int* data)
 {
 	if (data == nullptr) {
-		LOG_ERROR("Interrupted timer event creation due to data is nullptr, id: " + _S(m_uid));
+		LOG_ERROR("Interrupted timer event creation due to data is nullptr, id: {}", m_uid);
 		return;
 	}
 
@@ -62,7 +62,7 @@ Timer::Event::Event(Timer::Event::IHandler* handler)
 	: m_handler{ handler }
 {
 	if (m_handler == nullptr) {
-		LOG_ERROR("Interrupted timer event creation due to handler is nullptr, id: " + _S(m_uid));
+		LOG_ERROR("Interrupted timer event creation due to handler is nullptr, id: {}", m_uid);
 		return;
 	}
 
@@ -88,11 +88,11 @@ Timer::Event::~Event()
 int64_t Timer::Event::GetId() const { return m_uid; }
 
 #define TMP_MSAPI_TIMER_EVENT_STOP(ret)                                                                                \
-	LOG_DEBUG("Stop timer event, id: " + _S(m_uid));                                                                   \
+	LOG_DEBUG("Stop timer event, id: {}", m_uid);                                                                      \
                                                                                                                        \
 	if (timer_delete(m_id) != 0) {                                                                                     \
 		const auto error{ errno };                                                                                     \
-		LOG_ERROR("timer_delete, id " + _S(m_uid) + ". Error №" + _S(error) + ": " + std::strerror(error));            \
+		LOG_ERROR("timer_delete, id {}. Error №{}: {}", m_uid, error, std::strerror(error));                           \
 		return ret;                                                                                                    \
 	}                                                                                                                  \
 	m_isRunning = false;
@@ -132,20 +132,19 @@ bool Timer::Event::Start(const time_t timeToCall, const time_t timeToRepeatCall,
 	int res{ timer_create(CLOCK_REALTIME, &m_sev, &m_id) };                                                            \
 	if (res != 0) {                                                                                                    \
 		const auto error{ errno };                                                                                     \
-		LOG_ERROR("timer_create, id: " + _S(m_uid) + ". Error №" + _S(error) + ": " + std::strerror(error));           \
+		LOG_ERROR("timer_create, id: {}. Error №{}: {}", m_uid, error, std::strerror(error));                          \
 		return false;                                                                                                  \
 	}                                                                                                                  \
                                                                                                                        \
 	res = timer_settime(m_id, 0, &m_its, nullptr);                                                                     \
 	if (res != 0) {                                                                                                    \
 		const auto error{ errno };                                                                                     \
-		LOG_ERROR("timer_settime, id: " + _S(m_uid) + ". Error №" + _S(error) + ": " + std::strerror(error));          \
+		LOG_ERROR("timer_settime, id: {}. Error №{}: {}", m_uid, error, std::strerror(error));                         \
 		return false;                                                                                                  \
 	}                                                                                                                  \
                                                                                                                        \
-	LOG_DEBUG("Start timer event, id: " + _S(m_uid) + ", time to call: " + _S(UINT64(m_timeToCall))                    \
-		+ ", repeat: " + _S(m_timeToRepeatCall != 0) + ", time to repeat call: " + _S(UINT64(m_timeToRepeatCall))      \
-		+ ", instant call: " + _S(m_instantCall));                                                                     \
+	LOG_DEBUG("Start timer event, id: {}, time to call: {}, repeat: {}, time to repeat call: {}, instant call: {}",    \
+		m_uid, m_timeToCall, m_timeToRepeatCall != 0, m_timeToRepeatCall, m_instantCall);                              \
                                                                                                                        \
 	m_isRunning = true;                                                                                                \
 	return true;
@@ -163,7 +162,7 @@ bool Timer::Event::Start(const time_t timeToCall, const time_t timeToRepeatCall,
 		TMP_MSAPI_TIMER_EVENT_START_END;
 	}
 
-	LOG_ERROR("Timer event starting is interrupted as it is created with error, id: " + _S(m_uid));
+	LOG_ERROR("Timer event starting is interrupted as it is created with error, id: {}", m_uid);
 	return false;
 }
 
@@ -248,7 +247,7 @@ std::string Timer::Duration::ToString(const Timer::Duration::Type type) const
 		LOG_ERROR("Max duration type, return nanoseconds");
 		return std::to_string(m_nanoseconds) + " nanoseconds";
 	default:
-		LOG_ERROR("Unknown duration type: " + _S(U(type)) + ", return nanoseconds");
+		LOG_ERROR("Unknown duration type: {}, return nanoseconds", U(type));
 		return std::to_string(m_nanoseconds) + " nanoseconds";
 	}
 }
@@ -542,8 +541,8 @@ Timer Timer::Create(uint16_t year, const uint8_t month, const uint8_t day, const
 	if (year < 1970 || month == 0 || month > 12 || day == 0 || day > HowMuchDaysInMonth(month, year) || hour > 23
 		|| minute > 60 || second > 59 || nanosecond > 999999999) {
 
-		LOG_WARNING("Unexpected date will be empty: " + _S(year) + "-" + _S(month) + "-" + _S(day) + " " + _S(hour)
-			+ ":" + _S(minute) + ":" + _S(second) + "." + _S(nanosecond));
+		LOG_WARNING(
+			"Unexpected date will be empty: {}-{}-{} {}:{}:{}.{}", year, month, day, hour, minute, second, nanosecond);
 		return Timer{ 0, 0 };
 	}
 

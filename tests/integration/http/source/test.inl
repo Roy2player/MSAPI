@@ -87,7 +87,7 @@ Free
 
 FORCE_INLINE [[nodiscard]] bool HttpProtocol()
 {
-	LOG_INFO("MSAPI INTEGRATION TEST: Http protocol");
+	LOG_INFO("MSAPI INTEGRATION TEST Http protocol");
 
 	std::string path;
 	path.resize(512);

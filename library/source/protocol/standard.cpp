@@ -220,8 +220,8 @@ Data::Data(const DataHeader& header, const void* buffer)
 			offset += tableSize;
 		} break;
 		default:
-			LOG_ERROR("Parsing of message object encountered an error, unsupported type: "
-				+ _S(static_cast<short>(type)) + ", key: " + _S(key));
+			LOG_ERROR("Parsing of message object encountered an error, unsupported type: {}, key: {}",
+				static_cast<short>(type), key);
 			return;
 		}
 		m_dataTypes.emplace(key, type);
@@ -252,7 +252,7 @@ void* Data::Encode() const
 	for (const auto& [key, value] : m_data) {
 		const auto typeIter{ m_dataTypes.find(key) };
 		if (typeIter == m_dataTypes.end()) {
-			LOG_ERROR("Encoding of item has been skipped, unknown type, key: " + _S(key));
+			LOG_ERROR("Encoding of item has been skipped, unknown type, key: {}", key);
 			continue;
 		}
 		memcpy(&static_cast<char*>(buffer)[offset], &typeIter->second, sizeof(StandardType::Type));
@@ -320,7 +320,7 @@ std::string Data::ToString() const
 			[this, &key, &result](auto&& value) {
 				const auto typeIt{ m_dataTypes.find(key) };
 				if (typeIt == m_dataTypes.end()) {
-					LOG_ERROR("Printing of item has been skipped, unknown type, key: " + _S(key));
+					LOG_ERROR("Printing of item has been skipped, unknown type, key: {}", key);
 					return;
 				}
 				BI(result, "\n\t{} ({}) : ", key, StandardType::EnumToString(typeIt->second));

@@ -100,7 +100,7 @@ Definitions
 
 FORCE_INLINE [[nodiscard]] bool WebSocketProtocol()
 {
-	LOG_INFO("MSAPI INTEGRATION TEST: Web socket protocol");
+	LOG_INFO("MSAPI INTEGRATION TEST Web socket protocol");
 
 	static_assert(std::is_same_v<std::underlying_type_t<MSAPI::Protocol::WebSocket::Data::Opcode>, int8_t>);
 	static_assert(static_cast<int8_t>(MSAPI::Protocol::WebSocket::Data::Opcode::Continuation) == 0x0);
