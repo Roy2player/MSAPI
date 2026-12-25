@@ -203,6 +203,8 @@ public:
 		 * @locking External synchronization is required to ensure consistent access to the elements.
 		 *
 		 * @return Container of elements.
+		 *
+		 * @todo Add tests coverage.
 		 */
 		FORCE_INLINE [[nodiscard]] std::array<T, Size>& GetElements() const noexcept { return m_elements; }
 
@@ -210,6 +212,8 @@ public:
 		 * @locking Is not required.
 		 *
 		 * @return The number of positions reserved through this accessor.
+		 *
+		 * @todo Add tests coverage.
 		 */
 		FORCE_INLINE [[nodiscard]] uint64_t GetCounter() const noexcept
 		{
@@ -244,6 +248,8 @@ public:
 		 * all other reservations on this accessor.
 		 *
 		 * @return The element at the reserved position.
+		 *
+		 * @todo Add tests coverage.
 		 */
 		template <bool Synced> FORCE_INLINE [[nodiscard]] T& GetCurrent(uint64_t& ticket) noexcept
 		{
@@ -656,6 +662,8 @@ public:
 	 * @locking Is not required.
 	 *
 	 * @return The number of records published in this slot.
+	 *
+	 * @todo Add tests coverage.
 	 */
 	FORCE_INLINE [[nodiscard]] uint64_t GetWritesCounter() const noexcept
 	{
@@ -1002,7 +1010,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	template <typename... Args> FORCE_INLINE void Write(const ReadAction action, Args&&... args) noexcept
+	template <typename... Args> void Write(const ReadAction action, Args&&... args) noexcept
 	{
 		if (m_state.load(std::memory_order_acquire) != (ALLOCATED | RUNNING)) [[unlikely]] {
 			m_skippedWritesCounter.fetch_add(1, std::memory_order_relaxed);
@@ -1053,7 +1061,7 @@ inline constexpr bool DIRECTLY{};
  * - Copying a message in buffer and formatting if any on enabled logging level and available buffer.
  * Writers reserve slots in FIFO order. Each writer waits only for its own slot. A single reader thread consumes
  * the records and releases the slots for reuse.
- * @note Includes five logging levels: PROTOCOL, DEBUG, INFO, WARNING, and ERROR -  from high to low priority. Higher
+ * @note Includes five logging levels: PROTOCOL, DEBUG, INFO, WARNING, and ERROR - from high to low priority. Higher
  * level includes all lower levels. Log entry pattern is: "# YYYY-MM-DD HH:MM:SS.NNNNNNNNN {:<8 Level} {:>7 Pthread id}
  * Function(Line) Message.\n"
  * @note At midnight UTC the daily timer queues a rotation record. The reader switches files in FIFO order
@@ -1100,6 +1108,7 @@ private:
 	std::thread m_thread;
 	std::string m_name;
 	std::string m_parentDirectory;
+	Timer::Event m_timerToSeparate{ this };
 	// The storage must outlive the stream that borrows it.
 	std::array<char, FileBufferSize> m_fileBuffer;
 	std::ofstream m_fd;
@@ -1110,7 +1119,6 @@ private:
 	std::atomic<bool> m_toFile{ true };
 	std::atomic<bool> m_toConsole{};
 	std::atomic<Level> m_level{ Level::Warning };
-	Timer::Event m_timerToSeparate{ this };
 
 public:
 	/**************************
