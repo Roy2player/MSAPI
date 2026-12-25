@@ -97,7 +97,7 @@ void Client::HandleBuffer(MSAPI::RecvBuffer& recvBuffer)
 {
 	MSAPI::DataHeader header{ recvBuffer.GetBuffer() };
 
-	LOG_ERROR("Unexpected buffer received: " + header.ToString());
+	LOG_ERROR("Unexpected buffer received: {}", header.ToString());
 	m_unhandledActions.IncrementActionsNumber();
 }
 
