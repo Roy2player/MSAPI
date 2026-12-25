@@ -1056,7 +1056,7 @@ protected:
 		return 1;                                                                                                      \
 	}                                                                                                                  \
                                                                                                                        \
-	if (!MSAPI::Log::logger.Start(name, executablePath + "../")) [[unlikely]] {                                        \
+	if (!MSAPI::Log::logger.Start(name, executablePath + "../logs/")) [[unlikely]] {                                   \
 		std::cerr << "Failed to start logger." << std::endl;                                                           \
 		return 1;                                                                                                      \
 	}
