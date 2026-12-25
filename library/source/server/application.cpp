@@ -358,7 +358,7 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 			else if constexpr (is_integer_type_optional<T>) {
 				if (m_printFunc == nullptr) {
 					if (*std::get<T*>(m_value) == arg) {
-						LOG_DEBUG("Skip parameter {}({}) with the same value: {}", m_name, id, *arg);
+						LOG_DEBUG("Skip parameter {}({}) with the same value: {}", m_name, id, _S(arg));
 						valid = m_error.empty();
 						return;
 					}
@@ -382,7 +382,7 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 
 					*std::get<T*>(m_value) = arg;
 					if (valid) {
-						LOG_INFO(std::format("Parameter {}({}) is updated. Value: {}", m_name, id, *arg));
+						LOG_INFO(std::format("Parameter {}({}) is updated. Value: {}", m_name, id, _S(arg)));
 						m_error.clear();
 					}
 					else {
