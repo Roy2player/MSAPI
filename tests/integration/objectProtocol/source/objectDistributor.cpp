@@ -100,7 +100,7 @@ void ObjectDistributor::HandleNewStreamOpened(
 	}
 
 	m_unhandledActions.IncrementActionsNumber();
-	LOG_ERROR_NEW("Unknown hash for opening stream: {}", streamObjectHash);
+	LOG_ERROR("Unknown hash for opening stream: {}", streamObjectHash);
 }
 
 void ObjectDistributor::Clear()

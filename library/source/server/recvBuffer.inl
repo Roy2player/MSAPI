@@ -327,7 +327,7 @@ FORCE_INLINE RecvBuffer::RecvBuffer(
 	, m_capacityLimit{ capacityLimit != 0 ? capacityLimit : 0 }
 {
 	if (toProcessSize > capacityLimit || toProcessSize == 0) [[unlikely]] {
-		LOG_WARNING_NEW("Initial to process size {} > capacity limit {} or equal to zero, limit is used instead",
+		LOG_WARNING("Initial to process size {} > capacity limit {} or equal to zero, limit is used instead",
 			toProcessSize, capacityLimit);
 		m_toProcessSize = capacityLimit;
 	}
@@ -355,7 +355,7 @@ FORCE_INLINE void RecvBuffer::SetToProcessSize(const uint64_t toProcessSize)
 		return;
 	}
 
-	LOG_PROTOCOL_NEW("Change to process size from {} to {} bytes, connection id: {}", m_toProcessSize, toProcessSize,
+	LOG_PROTOCOL("Change to process size from {} to {} bytes, connection id: {}", m_toProcessSize, toProcessSize,
 		m_connectionData->GetConnectionId());
 	m_toProcessSize = toProcessSize;
 }
@@ -404,19 +404,19 @@ FORCE_INLINE [[nodiscard]] bool RecvBuffer::CheckCapacity(const uint64_t require
 	}
 
 	if (requiredSize > m_capacityLimit) [[unlikely]] {
-		LOG_ERROR_NEW("Required size of recv buffer {} > limit {}, connection id: {}", requiredSize, m_capacityLimit,
+		LOG_ERROR("Required size of recv buffer {} > limit {}, connection id: {}", requiredSize, m_capacityLimit,
 			m_connectionData->GetConnectionId());
 		return false;
 	}
 
 	if (m_buffer.Realloc(requiredSize) == nullptr) [[unlikely]] {
-		LOG_ERROR_NEW("Failed to reallocate recv buffer to {} bytes, connection id: {}", requiredSize,
+		LOG_ERROR("Failed to reallocate recv buffer to {} bytes, connection id: {}", requiredSize,
 			m_connectionData->GetConnectionId());
 		return false;
 	}
 
 	m_capacity = requiredSize;
-	LOG_PROTOCOL_NEW("Reallocate recv buffer to {} bytes successfully, connection id: {}", m_capacity,
+	LOG_PROTOCOL("Reallocate recv buffer to {} bytes successfully, connection id: {}", m_capacity,
 		m_connectionData->GetConnectionId());
 	return true;
 }
@@ -432,8 +432,7 @@ FORCE_INLINE [[nodiscard]] RecvBuffer::Result RecvBuffer::RecvImpl(const uint64_
 	}
 	else {
 		if (requiredSize <= m_size) [[unlikely]] {
-			LOG_WARNING_NEW(
-				"Attempt to recv invalid amount of data. Required size {} <= buffer size {}, connection id: {}",
+			LOG_WARNING("Attempt to recv invalid amount of data. Required size {} <= buffer size {}, connection id: {}",
 				requiredSize, m_size, m_connectionData->GetConnectionId());
 			return { 0, 0 };
 		}
@@ -456,13 +455,13 @@ FORCE_INLINE [[nodiscard]] RecvBuffer::Result RecvBuffer::RecvImpl(const uint64_
 		}
 
 		if constexpr (Flags & MSG_PEEK) {
-			LOG_PROTOCOL_NEW("Recv look up {} out of {} in buffer with offset: {}, connection id: {}", result, rest,
-				m_size, m_connectionData->GetConnectionId());
+			LOG_PROTOCOL("Recv look up {} out of {} in buffer with offset: {}, connection id: {}", result, rest, m_size,
+				m_connectionData->GetConnectionId());
 			m_peekedSize += result;
 			break;
 		}
 
-		LOG_PROTOCOL_NEW("Recv {} out of {} in buffer with offset: {}, connection id: {}", result, rest, m_size,
+		LOG_PROTOCOL("Recv {} out of {} in buffer with offset: {}, connection id: {}", result, rest, m_size,
 			m_connectionData->GetConnectionId());
 		m_size += result;
 		rest -= result;
@@ -483,7 +482,7 @@ FORCE_INLINE [[nodiscard]] RecvBuffer::Result RecvBuffer::RecvImpl(const uint64_
 FORCE_INLINE [[nodiscard]] uint64_t RecvBuffer::RecvTrunc(const uint64_t truncSize)
 {
 	if (truncSize == 0) [[unlikely]] {
-		LOG_WARNING_NEW("Attempt to trunc zeo bytes, connection id: {}", m_connectionData->GetConnectionId());
+		LOG_WARNING("Attempt to trunc zeo bytes, connection id: {}", m_connectionData->GetConnectionId());
 		return 0;
 	}
 
@@ -505,7 +504,7 @@ FORCE_INLINE [[nodiscard]] uint64_t RecvBuffer::RecvTrunc(const uint64_t truncSi
 		dropPortion = TRUNC_BUFFER_SIZE;
 		truncBuffer = t_truncStorage.data();
 
-		LOG_PROTOCOL_NEW(
+		LOG_PROTOCOL(
 			"Trunc data by portion: {}, connection id: {}", TRUNC_BUFFER_SIZE, m_connectionData->GetConnectionId());
 	}
 	else {
@@ -522,7 +521,7 @@ FORCE_INLINE [[nodiscard]] uint64_t RecvBuffer::RecvTrunc(const uint64_t truncSi
 			return truncSize - rest;
 		}
 
-		LOG_PROTOCOL_NEW("Trunc {} out of {}, connection id: {}", result, rest, m_connectionData->GetConnectionId());
+		LOG_PROTOCOL("Trunc {} out of {}, connection id: {}", result, rest, m_connectionData->GetConnectionId());
 		rest -= result;
 
 		if (rest == 0) {

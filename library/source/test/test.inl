@@ -95,6 +95,8 @@ public:
 	/**************************
 	 * @brief Reports the final assertion counters and elapsed time, or the absence of assertions.
 	 *
+	 * @note If formatting the elapsed time fails, the console still shows the assertion result.
+	 *
 	 * @locking Lock m_lock.
 	 *
 	 * @test Yes.
@@ -206,18 +208,18 @@ FORCE_INLINE Test::~Test()
 	const MSAPI::Lock::Atomic::Guard _{ m_lock };
 	if (m_counter > 0) {
 		const auto nanoseconds{ Timer::Duration{ Timer{} - m_totalTimer }.GetNanoseconds() };
-		if (m_passedCounter == m_counter) {
-			LOG_INFO_NEW("All assertions counter: {}, passed: {}. {}Passed{}, elapsed wall time: {} ns", m_counter,
-				m_passedCounter, GREEN_BEGIN, COLOR_END, nanoseconds);
-			std::cout << std::format("{}Passed{}, elapsed wall time: {} ns", GREEN_BEGIN, COLOR_END, nanoseconds)
-					  << std::endl;
-			return;
+		const std::string_view result{ m_passedCounter == m_counter ? GREEN_BEGIN "Passed" COLOR_END
+																	: RED_BEGIN "Failed" COLOR_END };
+		LOG_INFO("All assertions counter: {}, passed: {}. {}, elapsed wall time: {} ns", m_counter, m_passedCounter,
+			result, nanoseconds);
+		try {
+			Log::logger.WriteToConsole(std::format("{}, elapsed wall time: {} ns", result, nanoseconds));
+		}
+		catch (...) {
+			// Preserve the assertion result even if formatting the elapsed time fails.
+			Log::logger.WriteToConsole(result);
 		}
 
-		LOG_INFO_NEW("All assertions counter: {}, passed: {}. {}Failed{}, elapsed wall time: {} ns", m_counter,
-			m_passedCounter, RED_BEGIN, COLOR_END, nanoseconds);
-		std::cout << std::format("{}Failed{}, elapsed wall time: {} ns", RED_BEGIN, COLOR_END, nanoseconds)
-				  << std::endl;
 		return;
 	}
 
@@ -266,7 +268,7 @@ FORCE_INLINE [[nodiscard]] bool Test::AssertImpl(T&& actual, S&& expected, const
 		}
 		else {
 			if constexpr (Policy == COUNT) {
-				LOG_INFO_NEW(PATTERN_FAILED, name, _S(actual), _S(expected),
+				LOG_INFO(PATTERN_FAILED, name, _S(actual), _S(expected),
 					Timer::Duration{ Timer{} - m_timer }.GetNanoseconds());
 			}
 		}
@@ -279,7 +281,7 @@ FORCE_INLINE [[nodiscard]] bool Test::AssertImpl(T&& actual, S&& expected, const
 		}
 		else {
 			if constexpr (Policy == COUNT) {
-				LOG_INFO_NEW(PATTERN_FAILED, name, _S(actual), _S(expected),
+				LOG_INFO(PATTERN_FAILED, name, _S(actual), _S(expected),
 					Timer::Duration{ Timer{} - m_timer }.GetNanoseconds());
 			}
 		}
@@ -290,7 +292,7 @@ FORCE_INLINE [[nodiscard]] bool Test::AssertImpl(T&& actual, S&& expected, const
 		}
 		else {
 			if constexpr (Policy == COUNT) {
-				LOG_INFO_NEW(PATTERN_FAILED, name, _S(actual), _S(expected),
+				LOG_INFO(PATTERN_FAILED, name, _S(actual), _S(expected),
 					Timer::Duration{ Timer{} - m_timer }.GetNanoseconds());
 			}
 		}
@@ -305,7 +307,7 @@ FORCE_INLINE [[nodiscard]] bool Test::AssertImpl(T&& actual, S&& expected, const
 		}
 		else {
 			if constexpr (Policy == COUNT) {
-				LOG_INFO_NEW(PATTERN_FAILED, name, _S(actual), _S(expected),
+				LOG_INFO(PATTERN_FAILED, name, _S(actual), _S(expected),
 					Timer::Duration{ Timer{} - m_timer }.GetNanoseconds());
 			}
 		}
@@ -316,8 +318,7 @@ FORCE_INLINE [[nodiscard]] bool Test::AssertImpl(T&& actual, S&& expected, const
 		}
 		else {
 			if constexpr (Policy == COUNT) {
-				LOG_INFO_NEW(
-					PATTERN_FAILED, name, actual, expected, Timer::Duration{ Timer{} - m_timer }.GetNanoseconds());
+				LOG_INFO(PATTERN_FAILED, name, actual, expected, Timer::Duration{ Timer{} - m_timer }.GetNanoseconds());
 			}
 		}
 	}
@@ -341,7 +342,7 @@ FORCE_INLINE [[nodiscard]] bool Test::AssertImpl(T&& actual, S&& expected, const
 				else {
 					expectedString = Helper::WstringToString(std::wstring{ expected }.c_str());
 				}
-				LOG_INFO_NEW(PATTERN_FAILED, name, actualString, expectedString,
+				LOG_INFO(PATTERN_FAILED, name, actualString, expectedString,
 					Timer::Duration{ Timer{} - m_timer }.GetNanoseconds());
 			}
 		}
@@ -353,11 +354,11 @@ FORCE_INLINE [[nodiscard]] bool Test::AssertImpl(T&& actual, S&& expected, const
 		else {
 			if constexpr (Policy == COUNT) {
 				if constexpr (std::is_same_v<N, MSAPI::Timer>) {
-					LOG_INFO_NEW(PATTERN_FAILED, name, actual.ToString(), expected.ToString(),
+					LOG_INFO(PATTERN_FAILED, name, actual.ToString(), expected.ToString(),
 						Timer::Duration{ Timer{} - m_timer }.GetNanoseconds());
 				}
 				else {
-					LOG_INFO_NEW(PATTERN_FAILED, name, actual.ToString(Timer::Duration::Type::Nanoseconds),
+					LOG_INFO(PATTERN_FAILED, name, actual.ToString(Timer::Duration::Type::Nanoseconds),
 						expected.ToString(Timer::Duration::Type::Nanoseconds),
 						Timer::Duration{ Timer{} - m_timer }.GetNanoseconds());
 				}
@@ -370,7 +371,7 @@ FORCE_INLINE [[nodiscard]] bool Test::AssertImpl(T&& actual, S&& expected, const
 		}
 		else {
 			if constexpr (Policy == COUNT) {
-				LOG_INFO_NEW(PATTERN_FAILED, name, actual.ToString(), expected.ToString(),
+				LOG_INFO(PATTERN_FAILED, name, actual.ToString(), expected.ToString(),
 					Timer::Duration{ Timer{} - m_timer }.GetNanoseconds());
 			}
 		}
@@ -384,7 +385,7 @@ FORCE_INLINE [[nodiscard]] bool Test::AssertImpl(T&& actual, S&& expected, const
 		}
 		else {
 			if constexpr (Policy == COUNT) {
-				LOG_INFO_NEW(PATTERN_FAILED, name, actualAddress, expectedAddress,
+				LOG_INFO(PATTERN_FAILED, name, actualAddress, expectedAddress,
 					Timer::Duration{ Timer{} - m_timer }.GetNanoseconds());
 			}
 		}
@@ -395,7 +396,7 @@ FORCE_INLINE [[nodiscard]] bool Test::AssertImpl(T&& actual, S&& expected, const
 		}
 		else {
 			if constexpr (Policy == COUNT) {
-				LOG_INFO_NEW(PATTERN_FAILED, name, "<unprintable>", "<unprintable>",
+				LOG_INFO(PATTERN_FAILED, name, "<unprintable>", "<unprintable>",
 					Timer::Duration{ Timer{} - m_timer }.GetNanoseconds());
 			}
 		}
@@ -403,7 +404,7 @@ FORCE_INLINE [[nodiscard]] bool Test::AssertImpl(T&& actual, S&& expected, const
 
 	if constexpr (Policy == COUNT) {
 		if (isPassed) {
-			LOG_INFO_NEW(PATTERN_PASSED, name, Timer::Duration{ Timer{} - m_timer }.GetNanoseconds());
+			LOG_INFO(PATTERN_PASSED, name, Timer::Duration{ Timer{} - m_timer }.GetNanoseconds());
 			++m_passedCounter;
 		}
 

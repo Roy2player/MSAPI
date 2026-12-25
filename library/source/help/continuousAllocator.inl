@@ -225,8 +225,8 @@ private:
 		if constexpr (Initialization) {
 			m_buffer = aligned_alloc(pageSize, pageSize);
 			if (m_buffer == nullptr) [[unlikely]] {
-				LOG_ERROR_NEW(
-					"Cannot allocate alligned memory of size: {} bytes with alignment: {} for continuous allocator",
+				LOG_ERROR(
+					"Cannot allocate aligned memory of size: {} bytes with alignment: {} for continuous allocator",
 					pageSize, pageSize);
 				throw std::bad_alloc{};
 			}
@@ -243,7 +243,7 @@ private:
 	m_bufferSize += bytesAdditionally;                                                                                 \
 	m_buffer = realloc(m_buffer, m_bufferSize);                                                                        \
 	if (m_buffer == nullptr) [[unlikely]] {                                                                            \
-		LOG_ERROR_NEW("Cannot reallocate memory of size: {} bytes for continuous allocator", m_bufferSize);            \
+		LOG_ERROR("Cannot reallocate memory of size: {} bytes for continuous allocator", m_bufferSize);                \
 		throw std::bad_alloc{};                                                                                        \
 	}                                                                                                                  \
                                                                                                                        \

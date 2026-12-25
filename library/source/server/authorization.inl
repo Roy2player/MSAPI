@@ -945,8 +945,9 @@ template <Accountable A, Gradable G> FORCE_INLINE [[nodiscard]] bool Module<A, G
 	if (IO::HasPath(m_dataPath.c_str())) {
 		IO::DirGuard dd{ m_dataPath.c_str() };
 		if (dd.value == nullptr) [[unlikely]] {
-			LOG_ERROR_NEW(
-				"Cannot open accounts data directory: {}. Error №{}: {}", m_dataPath, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR(
+				"Cannot open accounts data directory: {}. Error №{}: {}", m_dataPath, error, std::strerror(error));
 			return false;
 		}
 
@@ -970,14 +971,14 @@ template <Accountable A, Gradable G> FORCE_INLINE [[nodiscard]] bool Module<A, G
 				std::make_shared<AccountData>(std::move(object), std::move(accountFilePath)));
 		}
 
-		LOG_DEBUG_NEW("Loaded {} accounts from file: {}", m_loginHashToAccountData.size(), m_dataPath);
+		LOG_DEBUG("Loaded {} accounts from file: {}", m_loginHashToAccountData.size(), m_dataPath);
 	}
 	else {
 		if (!IO::CreateDir</*Mode=*/0750, /*Buffer=*/512>(m_dataPath.c_str())) [[unlikely]] {
 			return false;
 		}
 
-		LOG_DEBUG_NEW("Accounts data path does not exist: {}, starting with zero accounts", m_dataPath);
+		LOG_DEBUG("Accounts data path does not exist: {}, starting with zero accounts", m_dataPath);
 	}
 
 	m_logoutEvent.Start(/*timeToCall=*/m_logoutTimeout.GetSeconds(), /*timeToRepeatCall=*/60, /*instantCall=*/false);
@@ -1047,7 +1048,7 @@ template <Accountable A, Gradable G> FORCE_INLINE void Module<A, G>::SetLogoutTi
 	}
 
 	m_logoutTimeout = duration;
-	LOG_DEBUG_NEW("Set logout timeout to {} minutes", m_logoutTimeout.GetMinutes());
+	LOG_DEBUG("Set logout timeout to {} minutes", m_logoutTimeout.GetMinutes());
 }
 
 template <Accountable A, Gradable G>
@@ -1117,7 +1118,7 @@ template <Accountable A, Gradable G> FORCE_INLINE void Module<A, G>::DeleteAccou
 		const Lock::AtomicRW::Guard<Lock::WRITE> _{ m_loginHashToAccountDataLock };
 		const auto accountDataIt{ m_loginHashToAccountData.find(loginHash) };
 		if (accountDataIt == m_loginHashToAccountData.end()) {
-			LOG_DEBUG_NEW("Cannot find account with login: {}", login);
+			LOG_DEBUG("Cannot find account with login: {}", login);
 			return;
 		}
 
@@ -1163,12 +1164,12 @@ FORCE_INLINE [[nodiscard]] bool Module<A, G>::ModifyAccountLogin(
 		const Lock::AtomicRW::Guard<Lock::WRITE> _{ m_loginHashToAccountDataLock };
 		auto oldAccountDataIt{ m_loginHashToAccountData.find(oldLoginHash) };
 		if (oldAccountDataIt == m_loginHashToAccountData.end()) {
-			LOG_DEBUG_NEW("Cannot find account with login {}", oldLogin);
+			LOG_DEBUG("Cannot find account with login {}", oldLogin);
 			return false;
 		}
 
 		if (m_loginHashToAccountData.find(newLoginHash) != m_loginHashToAccountData.end()) {
-			LOG_DEBUG_NEW("Account with login {} already exists", newLogin);
+			LOG_DEBUG("Account with login {} already exists", newLogin);
 			return false;
 		}
 
@@ -1417,7 +1418,7 @@ template <Accountable A, Gradable G> FORCE_INLINE void Module<A, G>::LogoutConne
 		const Lock::AtomicRW::Guard<Lock::WRITE> _{ m_logonConnectionIdToAccountDataLock };
 		const auto it{ m_logonConnectionIdToAccountData.find(connectionId) };
 		if (it == m_logonConnectionIdToAccountData.end()) {
-			LOG_DEBUG_NEW("Connection id {} is not logged-on, cannot logout", connectionId);
+			LOG_DEBUG("Connection id {} is not logged-on, cannot logout", connectionId);
 			return;
 		}
 
@@ -1673,7 +1674,7 @@ FORCE_INLINE void Module<A, G>::OnAccountActivity(
 	AccountData& accountData, Timer timestamp, const std::string_view description)
 {
 	accountData.UpdateLastActivity(std::move(timestamp));
-	LOG_DEBUG_NEW("Account: {} activity updated, description: {}", accountData.GetAccount().GetLogin(), description);
+	LOG_DEBUG("Account: {} activity updated, description: {}", accountData.GetAccount().GetLogin(), description);
 	(void)IO::SaveStr<IO::APPEND, /*Mode=*/0640>(description, accountData.GetDataPath().c_str());
 }
 

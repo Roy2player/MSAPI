@@ -62,7 +62,8 @@ void GetExecutableDir(std::string& path)
 		return;
 	}
 
-	LOG_ERROR("Cannot read link of self process. Error №" + _S(errno) + ": " + std::strerror(errno));
+	const auto error{ errno };
+	LOG_ERROR("Cannot read link of self process. Error №" + _S(error) + ": " + std::strerror(error));
 }
 
 std::string DomainToIp(const char* domain)

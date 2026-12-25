@@ -62,7 +62,7 @@ public:
 	{
 		const auto connectionData{ GetConnectionData(m_lastConnectionId) };
 		if (connectionData == nullptr) {
-			LOG_ERROR_NEW("No connection data for connection id: {}", m_lastConnectionId);
+			LOG_ERROR("No connection data for connection id: {}", m_lastConnectionId);
 			return;
 		}
 

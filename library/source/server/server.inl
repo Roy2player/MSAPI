@@ -721,7 +721,7 @@ FORCE_INLINE Server::PthreadAttributes::PthreadAttributes() noexcept
 	//  glibc (RLIMIT_STACK, usually 8 megabytes) is used.
 
 	if (const auto result{ pthread_attr_init(&m_attributes) }; result != 0) [[unlikely]] {
-		LOG_ERROR_NEW("Failed to initialize pthread attributes. Error №{}: {}", result, std::strerror(result));
+		LOG_ERROR("Failed to initialize pthread attributes. Error №{}: {}", result, std::strerror(result));
 		return;
 	}
 
@@ -729,8 +729,7 @@ FORCE_INLINE Server::PthreadAttributes::PthreadAttributes() noexcept
 	if (const auto result{ pthread_attr_setdetachstate(&m_attributes, PTHREAD_CREATE_DETACHED) }; result != 0)
 		[[unlikely]] {
 
-		LOG_ERROR_NEW(
-			"Failed to set detached state of pthread attributes. Error №{}: {}", result, std::strerror(result));
+		LOG_ERROR("Failed to set detached state of pthread attributes. Error №{}: {}", result, std::strerror(result));
 		(void)pthread_attr_destroy(&m_attributes);
 		return;
 	}
@@ -764,7 +763,7 @@ FORCE_INLINE Server::IpLimits::IpLimits(const uint64_t maxConnections) noexcept
 FORCE_INLINE [[nodiscard]] bool Server::IpLimits::AddConnectionId(const uint64_t id) noexcept
 {
 	if (m_connectionsId.size() >= m_maxConnections) [[unlikely]] {
-		LOG_WARNING_NEW("Max connections limit reached: {}. Cannot add connection id: {}", m_maxConnections, id);
+		LOG_WARNING("Max connections limit reached: {}. Cannot add connection id: {}", m_maxConnections, id);
 		return false;
 	}
 
@@ -772,7 +771,7 @@ FORCE_INLINE [[nodiscard]] bool Server::IpLimits::AddConnectionId(const uint64_t
 		return true;
 	}
 
-	LOG_WARNING_NEW("Connection id: {} already exists for this IP. Cannot add duplicate", id);
+	LOG_WARNING("Connection id: {} already exists for this IP. Cannot add duplicate", id);
 	return false;
 }
 
@@ -786,20 +785,20 @@ FORCE_INLINE [[nodiscard]] size_t Server::IpLimits::GetConnectionsCount() const 
 FORCE_INLINE [[nodiscard]] bool Server::IpLimits::SetMaxConnections(const uint64_t value) noexcept
 {
 	if (value == 0) [[unlikely]] {
-		LOG_WARNING_NEW("Max connections cannot be less than 1, provided: {}", value);
+		LOG_WARNING("Max connections cannot be less than 1, provided: {}", value);
 		return false;
 	}
 
 	if (value == m_maxConnections) [[unlikely]] {
-		LOG_DEBUG_NEW("Max connections is already set to: {}, no change needed", value);
+		LOG_DEBUG("Max connections is already set to: {}, no change needed", value);
 		return false;
 	}
 
 	if (value >= m_connectionsId.size()) [[likely]] {
-		LOG_DEBUG_NEW("Max connections is changed from: {} to: {}", m_maxConnections, value);
+		LOG_DEBUG("Max connections is changed from: {} to: {}", m_maxConnections, value);
 	}
 	else {
-		LOG_DEBUG_NEW("Max connections is changed from: {} to: {} and less than current connections count: {}",
+		LOG_DEBUG("Max connections is changed from: {} to: {} and less than current connections count: {}",
 			m_maxConnections, value, m_connectionsId.size());
 	}
 
@@ -830,7 +829,7 @@ FORCE_INLINE [[nodiscard]] constexpr std::string_view Server::EnumToString(const
 	case State::Max:
 		return "Max";
 	default:
-		LOG_ERROR_NEW("Unknown server state: {}", U(state));
+		LOG_ERROR("Unknown server state: {}", U(state));
 		return "Unknown";
 	}
 }
@@ -885,7 +884,7 @@ FORCE_INLINE void Server::Start(const uint32_t ip, const uint16_t port) noexcept
 
 	auto state{ m_state.load(std::memory_order_acquire) };
 	if (state != State::Stopped) [[unlikely]] {
-		LOG_DEBUG_NEW("Server is not in stopped state and cannot be started, current state: {}", EnumToString(state));
+		LOG_DEBUG("Server is not in stopped state and cannot be started, current state: {}", EnumToString(state));
 		return;
 	}
 
@@ -905,7 +904,7 @@ FORCE_INLINE void Server::Start(const uint32_t ip, const uint16_t port) noexcept
 	m_addr.sin_port = htobe16(port);
 	m_addr.sin_family = AF_INET;
 
-	LOG_INFO_NEW("Starting server on {}:{}", m_listenIp.Get(), port);
+	LOG_INFO("Starting server on {}:{}", m_listenIp.Get(), port);
 
 	m_listeningSocket = Socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
 	if (m_listeningSocket == -1) [[unlikely]] {
@@ -962,7 +961,7 @@ FORCE_INLINE void Server::Start(const uint32_t ip, const uint16_t port) noexcept
 		}
 
 		if (state != State::Running) [[unlikely]] {
-			LOG_DEBUG_NEW("Server state: {}, continue to accept new connections", EnumToString(state));
+			LOG_DEBUG("Server state: {}, continue to accept new connections", EnumToString(state));
 			continue;
 		}
 
@@ -995,7 +994,7 @@ FORCE_INLINE void Server::Stop() noexcept
 {
 	auto state{ m_state.load(std::memory_order_acquire) };
 	if (state != State::Running) [[unlikely]] {
-		LOG_DEBUG_NEW("Server is not running, current state: {}", EnumToString(state));
+		LOG_DEBUG("Server is not running, current state: {}", EnumToString(state));
 		// To interrupt OpenConnectionImpl as it can be called on Stopped server state
 		m_stoppedStateCount.fetch_add(1, std::memory_order_relaxed);
 		return;
@@ -1008,10 +1007,12 @@ FORCE_INLINE void Server::Stop() noexcept
 
 	if (m_listeningSocket != -1) [[likely]] {
 		if (shutdown(m_listeningSocket, SHUT_RDWR) == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Listen socket shutdown is failed. Error №{}: {}", errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Listen socket shutdown is failed. Error №{}: {}", error, std::strerror(error));
 		}
 		if (close(m_listeningSocket) == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Listen socket close is failed. Error №{}: {}", errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Listen socket close is failed. Error №{}: {}", error, std::strerror(error));
 		}
 		m_listeningSocket = -1;
 	}
@@ -1066,7 +1067,7 @@ FORCE_INLINE void Server::RecvLoop(const std::shared_ptr<Connection::Data>& conn
 	RecvBuffer recvBuffer{ connectionData, m_recvBufferSizeLimit, sizeof(uint64_t) * 2 };
 
 	if (recvBuffer.GetData() != nullptr) [[likely]] {
-		LOG_DEBUG_NEW("Recv loop is started for connection id: {}", connectionData->GetConnectionId());
+		LOG_DEBUG("Recv loop is started for connection id: {}", connectionData->GetConnectionId());
 		while (true) {
 			const auto result{ recvBuffer.Recv() };
 			if (result.GetBufferSize() == 0) [[unlikely]] {
@@ -1146,7 +1147,8 @@ FORCE_INLINE [[nodiscard]] bool Server::SetMlockallCurrentFuture() noexcept
 	}
 
 	if (mlockall(MCL_CURRENT | MCL_FUTURE) == -1) [[unlikely]] {
-		LOG_WARNING_NEW("mlockall failed. Error №{}: {}", errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_WARNING("mlockall failed. Error №{}: {}", error, std::strerror(error));
 		return false;
 	}
 
@@ -1163,15 +1165,14 @@ FORCE_INLINE [[nodiscard]] std::shared_ptr<Connection::Data> Server::GetConnecti
 		}
 	}
 
-	LOG_DEBUG_NEW("Connection with id {} is not found", id);
+	LOG_DEBUG("Connection with id {} is not found", id);
 	return {};
 }
 
 FORCE_INLINE void Server::HandleBuffer(RecvBuffer& recvBuffer)
 {
 	if (m_state.load(std::memory_order_acquire) == State::Stopping) [[likely]] {
-		LOG_PROTOCOL_NEW(
-			"Buffer from connection id: {} is dropped as server is stopping", recvBuffer.GetConnectionId());
+		LOG_PROTOCOL("Buffer from connection id: {} is dropped as server is stopping", recvBuffer.GetConnectionId());
 		return;
 	}
 
@@ -1195,7 +1196,7 @@ FORCE_INLINE [[nodiscard]] std::shared_ptr<Connection::Data> Server::OpenConnect
 	}
 
 	if (m_state.load(std::memory_order_acquire) == State::Stopping) [[unlikely]] {
-		LOG_INFO_NEW("Connecting to: {}:{} is interrupted, server is Stopping", ipStr, port);
+		LOG_INFO("Connecting to: {}:{} is interrupted, server is Stopping", ipStr, port);
 		return {};
 	}
 
@@ -1203,7 +1204,7 @@ FORCE_INLINE [[nodiscard]] std::shared_ptr<Connection::Data> Server::OpenConnect
 
 	const int32_t socket{ Socket(AF_INET, SOCK_STREAM, IPPROTO_TCP) };
 	if (socket == -1) [[unlikely]] {
-		LOG_ERROR_NEW("Connecting to: {}:{} is failed", ipStr, port);
+		LOG_ERROR("Connecting to: {}:{} is failed", ipStr, port);
 		return {};
 	}
 
@@ -1213,18 +1214,19 @@ FORCE_INLINE [[nodiscard]] std::shared_ptr<Connection::Data> Server::OpenConnect
 			break;
 		}
 
+		const auto error{ errno };
 		if (++attempt >= m_limitConnectAttempts) [[unlikely]] {
-			LOG_ERROR_NEW(
+			LOG_ERROR(
 				"Limit of attempts: {} is reached during connection to: {}:{}", m_limitConnectAttempts, ipStr, port);
 			(void)close(socket);
 			return {};
 		}
 
-		LOG_WARNING_NEW("Failed to connect to: {}:{}. Error №{}: {}", ipStr, port, errno, std::strerror(errno));
+		LOG_WARNING("Failed to connect to: {}:{}. Error №{}: {}", ipStr, port, error, std::strerror(error));
 		std::this_thread::sleep_for(std::chrono::seconds(m_secondsBetweenTryToConnect));
 
 		if (stoppedStateCount != m_stoppedStateCount.load(std::memory_order_relaxed)) [[unlikely]] {
-			LOG_INFO_NEW("Connecting to: {}:{} is interrupted, stopped state count is increased", ipStr, port);
+			LOG_INFO("Connecting to: {}:{} is interrupted, stopped state count is increased", ipStr, port);
 			(void)close(socket);
 			return {};
 		}
@@ -1238,7 +1240,7 @@ FORCE_INLINE [[nodiscard]] std::shared_ptr<Connection::Data> Server::OpenConnect
 		newConnection = std::make_unique<Connection>(oldId, socket);
 	}
 
-	LOG_DEBUG_NEW("New connection id: {} to: {}:{} is just established", newConnection->GetId(), ipStr, port);
+	LOG_DEBUG("New connection id: {} to: {}:{} is just established", newConnection->GetId(), ipStr, port);
 
 	const auto connectionData{ CreatePthread < IsUsual
 			? Connection::Type::Outcome
@@ -1261,7 +1263,7 @@ FORCE_INLINE [[nodiscard]] std::shared_ptr<Connection::Data> Server::CreatePthre
 	const bool doReconnection) noexcept
 {
 	if (!m_pthreadAttributes.IsValid()) [[unlikely]] {
-		LOG_ERROR_NEW("Pthread is not created, pthread attributes are not valid, {} connection id: {}",
+		LOG_ERROR("Pthread is not created, pthread attributes are not valid, {} connection id: {}",
 			Connection::EnumToString(Type), connection->GetId());
 		return {};
 	}
@@ -1298,14 +1300,14 @@ FORCE_INLINE [[nodiscard]] std::shared_ptr<Connection::Data> Server::CreatePthre
 	}
 
 	if (!isSaved) [[unlikely]] {
-		LOG_ERROR_NEW("Failed attempt to save data for {} connection id: {}", Connection::EnumToString(Type), id);
+		LOG_ERROR("Failed attempt to save data for {} connection id: {}", Connection::EnumToString(Type), id);
 		if constexpr (Type == Connection::Type::Income) {
 			UnregisterConnectionFromIp(id, connectionData->GetIpStr());
 		}
 		return {};
 	}
 
-	LOG_INFO_NEW("New {} connection id: {}", Connection::EnumToString(Type), id);
+	LOG_INFO("New {} connection id: {}", Connection::EnumToString(Type), id);
 	uint64_t pthreadId [[indeterminate]];
 	// Pthread owns a reference on connection data until its recv loop is finished, ownership is transferred on success
 	auto pthreadConnectionData{ std::make_unique<std::shared_ptr<Connection::Data>>(connectionData) };
@@ -1317,17 +1319,17 @@ FORCE_INLINE [[nodiscard]] std::shared_ptr<Connection::Data> Server::CreatePthre
 		if (result == 0) [[likely]] {
 			(void)pthreadConnectionData.release();
 			connectionData->SetPthreadId(pthreadId);
-			LOG_DEBUG_NEW("Pthread is created successfully, {} connection id: {}", Connection::EnumToString(Type), id);
+			LOG_DEBUG("Pthread is created successfully, {} connection id: {}", Connection::EnumToString(Type), id);
 			return connectionData;
 		}
 
 		m_alivePthreadsRWLock.ReadUnlock();
 		if (result == EAGAIN) {
-			LOG_DEBUG_NEW("Pthread create returned EAGAIN, {} connection id: {}", Connection::EnumToString(Type), id);
+			LOG_DEBUG("Pthread create returned EAGAIN, {} connection id: {}", Connection::EnumToString(Type), id);
 			continue;
 		}
 
-		LOG_ERROR_NEW("Pthread is not created, {} connection id: {}. Error №{}: {}", Connection::EnumToString(Type), id,
+		LOG_ERROR("Pthread is not created, {} connection id: {}. Error №{}: {}", Connection::EnumToString(Type), id,
 			result, std::strerror(result));
 		Close<RECONNECTION_IS_NOT_POSSIBLE>(connectionData, /*doReconnection=*/false);
 		return {};
@@ -1337,7 +1339,8 @@ FORCE_INLINE [[nodiscard]] std::shared_ptr<Connection::Data> Server::CreatePthre
 FORCE_INLINE [[nodiscard]] bool Server::Bind(const int32_t socket, const sockaddr_in* const addr) noexcept
 {
 	if (bind(socket, reinterpret_cast<const sockaddr*>(addr), sizeof(sockaddr_in)) == -1) [[unlikely]] {
-		LOG_ERROR_NEW("Socket is not bound. Error №{}: {}", errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR("Socket is not bound. Error №{}: {}", error, std::strerror(error));
 		return false;
 	}
 
@@ -1348,7 +1351,8 @@ FORCE_INLINE [[nodiscard]] bool Server::Bind(const int32_t socket, const sockadd
 FORCE_INLINE [[nodiscard]] bool Server::Listen(const int32_t socket) noexcept
 {
 	if (listen(socket, SOMAXCONN) == -1) [[unlikely]] {
-		LOG_ERROR_NEW("Socket is not listened. Error №{}: {}", errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR("Socket is not listened. Error №{}: {}", error, std::strerror(error));
 		return false;
 	}
 
@@ -1363,16 +1367,17 @@ FORCE_INLINE [[nodiscard]] std::unique_ptr<Connection> Server::Accept(
 	const auto result{ accept(socket, reinterpret_cast<sockaddr*>(addr), &sizeAddr) };
 	if (result != -1) [[likely]] {
 		auto connection{ std::make_unique<Connection>(result) };
-		LOG_DEBUG_NEW("New connection id: {} is just accepted", connection->GetId());
+		LOG_DEBUG("New connection id: {} is just accepted", connection->GetId());
 		return connection;
 	}
 
+	const auto error{ errno };
 	if (m_state.load(std::memory_order_acquire) == State::Stopping) [[likely]] {
 		LOG_DEBUG("Socket accepting is interrupted, server state is Stopping");
 		return {};
 	}
 
-	LOG_ERROR_NEW("Socket accepting is interrupted {}. Error №{}: {}", socket, errno, std::strerror(errno));
+	LOG_ERROR("Socket accepting is interrupted {}. Error №{}: {}", socket, error, std::strerror(error));
 	return {};
 }
 
@@ -1398,8 +1403,8 @@ FORCE_INLINE void Server::Close(const std::shared_ptr<Connection::Data>& connect
 		}
 
 		if constexpr (HasReconnectionPath == RECONNECTION_IS_POSSIBLE) {
-			LOG_INFO_NEW("{} connection is closed, id: {}, {}:{}, do reconnection: {}. Active connections "
-						 "counter: {}",
+			LOG_INFO("{} connection is closed, id: {}, {}:{}, do reconnection: {}. Active connections "
+					 "counter: {}",
 				Connection::EnumToString(connectionData->GetType()), id, connectionData->GetIpStr(),
 				connectionData->GetPort(), doReconnection, GetConnectionsCount());
 
@@ -1422,8 +1427,8 @@ FORCE_INLINE void Server::Close(const std::shared_ptr<Connection::Data>& connect
 			}
 		}
 		else {
-			LOG_INFO_NEW("{} connection is closed, id: {}, {}:{}, do reconnection: false. Active connections "
-						 "counter: {}",
+			LOG_INFO("{} connection is closed, id: {}, {}:{}, do reconnection: false. Active connections "
+					 "counter: {}",
 				Connection::EnumToString(connectionData->GetType()), id, connectionData->GetIpStr(),
 				connectionData->GetPort(), GetConnectionsCount());
 		}
@@ -1438,7 +1443,7 @@ FORCE_INLINE void Server::Close(const std::shared_ptr<Connection::Data>& connect
 		{
 			const auto ipStr{ connectionData->GetIpStr() };
 			UnregisterConnectionFromIp(id, ipStr);
-			LOG_INFO_NEW("Income connection is closed, id: {}, {}:{}. Active connections counter: {}", id, ipStr,
+			LOG_INFO("Income connection is closed, id: {}, {}:{}. Active connections counter: {}", id, ipStr,
 				connectionData->GetPort(), GetConnectionsCount());
 		}
 	}
@@ -1448,7 +1453,7 @@ FORCE_INLINE void Server::Close(const std::shared_ptr<Connection::Data>& connect
 			const Lock::AtomicRW::Guard<Lock::WRITE> _{ m_idToConnectionDataRWLock };
 			m_idToConnectionData.erase(id);
 		}
-		LOG_WARNING_NEW("Unexpected type of connection is closed, id: {}, ip: {}. Active connections counter: {}", id,
+		LOG_WARNING("Unexpected type of connection is closed, id: {}, ip: {}. Active connections counter: {}", id,
 			connectionData->GetIpStr(), GetConnectionsCount());
 	}
 		return;
@@ -1488,12 +1493,11 @@ FORCE_INLINE [[nodiscard]] bool Server::RegisterConnectionFromIp(const uint64_t 
 	}
 
 	if (result) [[likely]] {
-		LOG_INFO_NEW(
-			"Connection is allowed, ip: {}, connection id: {}. Connections per ip: {}", ip, id, connectionsCount);
+		LOG_INFO("Connection is allowed, ip: {}, connection id: {}. Connections per ip: {}", ip, id, connectionsCount);
 		return true;
 	}
 
-	LOG_INFO_NEW("Connection is denied, ip: {}, connection id: {}. Connections per ip: {}", ip, id, connectionsCount);
+	LOG_INFO("Connection is denied, ip: {}, connection id: {}. Connections per ip: {}", ip, id, connectionsCount);
 	return false;
 }
 
@@ -1509,7 +1513,7 @@ FORCE_INLINE void Server::UnregisterConnectionFromIp(const uint64_t id, const st
 	}
 
 	if (ipLimits == nullptr) [[unlikely]] {
-		LOG_WARNING_NEW("Ip limits are not found for ip: {}, connection id: {}", ip, id);
+		LOG_WARNING("Ip limits are not found for ip: {}, connection id: {}", ip, id);
 		return;
 	}
 
@@ -1522,7 +1526,7 @@ FORCE_INLINE [[nodiscard]] void* Server::PthreadRecvLoop(const std::shared_ptr<C
 {
 	// Pthread is not cancelable, it is finished cooperatively and cleans up its resources itself
 	if (const auto result{ pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, nullptr) }; result != 0) [[unlikely]] {
-		LOG_ERROR_NEW("Failed to disable pthread cancellation. Error №{}: {}", result, std::strerror(result));
+		LOG_ERROR("Failed to disable pthread cancellation. Error №{}: {}", result, std::strerror(result));
 	}
 
 	// Read lock is incremented before attempting to create pthread and decremented on create failure
@@ -1549,10 +1553,10 @@ FORCE_INLINE [[nodiscard]] void* Server::PthreadRecvLoop(const std::shared_ptr<C
 	const auto id{ connectionData->GetConnectionId() };
 	const auto pid{ gettid() };
 
-	LOG_DEBUG_NEW("Called the pthread function for connection id: {}, type: {}, PID: {}", id,
+	LOG_DEBUG("Called the pthread function for connection id: {}, type: {}, PID: {}", id,
 		Connection::EnumToString(Type), pid);
 	RecvLoop<Type>(connectionData);
-	LOG_DEBUG_NEW("Finished the pthread function for connection id: {}, type: {}, PID: {}", id,
+	LOG_DEBUG("Finished the pthread function for connection id: {}, type: {}, PID: {}", id,
 		Connection::EnumToString(Type), pid);
 
 	return nullptr;

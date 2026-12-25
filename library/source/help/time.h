@@ -23,6 +23,7 @@
 #include <atomic>
 #include <chrono>
 #include <ctime>
+#include <format>
 #include <functional>
 #include <signal.h>
 #include <string>
@@ -49,7 +50,11 @@ constexpr uint8_t SECONDS_IN_MINUTE = 60;
  * @attention The limit of the time is 2262-04-09 23:47:16.854775807. In web sources the result of 9223372035000000000
  * timestamp is 11 April, but not 9 April. This 2 days difference stable within decades.
  *
+ * @todo Use std::chrono::year_month_day and std::chrono::sys_days in ToDate() and Create(). The current rule
+ * incorrectly treats 2100 and 2200 as leap years, causing the two-day discrepancy at the upper limit.
  * @todo It is a question what is faster: atomic increment or two-64-bit variables generation for unique id.
+ * @todo Provide a monotonic clock for measuring elapsed time. If the system clock moves backward, a negative
+ * duration can become a large positive value when converted to uint64_t, as in the logger's wait statistics.
  */
 class Timer {
 public:
@@ -58,6 +63,9 @@ public:
 	 * in constructor.
 	 *
 	 * @test Yes.
+	 *
+	 * @todo Make Stop() wait for active callbacks without deadlocking when a callback stops its own timer.
+	 * @todo Prevent delayed SIGEV_THREAD notifications from accessing a destroyed Event or a later run of the timer.
 	 */
 	class Event {
 	public:
@@ -133,6 +141,9 @@ public:
 		 * @param instantCall Call function immediately after start.
 		 *
 		 * @return True if event started, false if event was not started or data is nullptr.
+		 *
+		 * @todo Delete the timer if timer_settime() fails after timer_create() succeeds. The destructor only
+		 * stops running timers.
 		 */
 		bool Start(time_t timeToCall, time_t timeToRepeatCall, bool instantCall);
 
@@ -832,6 +843,47 @@ public:
 } // namespace MSAPI
 
 namespace std {
+
+/**************************
+ * @brief Formats a Timer as YYYY-MM-DD HH:MM:SS.NNNNNNNNN.
+ *
+ * @concurrency No.
+ */
+template <> struct formatter<MSAPI::Timer> {
+	/**************************
+	 * @brief Accepts only the default timestamp format.
+	 *
+	 * @param ctx Format specification.
+	 *
+	 * @return The first unconsumed character.
+	 *
+	 * @test Yes.
+	 */
+	FORCE_INLINE [[nodiscard]] constexpr auto parse(std::format_parse_context& ctx) noexcept { return ctx.begin(); }
+
+	/**************************
+	 * @brief Writes the timestamp directly to the output iterator.
+	 *
+	 * @tparam FormatContext Output context type.
+	 *
+	 * @param timer Timestamp to format.
+	 * @param ctx Output context.
+	 *
+	 * @return The iterator past the timestamp.
+	 *
+	 * @test Yes.
+	 */
+	template <typename FormatContext>
+	FORCE_INLINE [[nodiscard]] auto format(const MSAPI::Timer& timer, FormatContext& ctx) const
+	{
+		const auto date{ timer.ToDate() };
+		const std::chrono::hh_mm_ss timeOfDay{ std::chrono::nanoseconds{ timer.GetNanoseconds() }
+			% std::chrono::days{ 1 } };
+		return std::format_to(ctx.out(), "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:09}", date.year, date.month, date.day,
+			timeOfDay.hours().count(), timeOfDay.minutes().count(), timeOfDay.seconds().count(),
+			timeOfDay.subseconds().count());
+	}
+};
 
 template <> struct hash<MSAPI::Timer::Date> {
 	constexpr size_t operator()(const MSAPI::Timer::Date d) const noexcept

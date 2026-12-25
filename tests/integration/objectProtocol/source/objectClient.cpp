@@ -33,7 +33,7 @@ void ObjectClient::HandleBuffer(MSAPI::RecvBuffer& recvBuffer)
 	}
 
 	m_unhandledActions.IncrementActionsNumber();
-	LOG_ERROR_NEW("Unknown protocol: {}", header.ToString());
+	LOG_ERROR("Unknown protocol: {}", header.ToString());
 }
 
 void ObjectClient::Clear()

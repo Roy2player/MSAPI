@@ -579,7 +579,7 @@ public:
 					*reinterpret_cast<const remove_optional_t<T>*>(&reinterpret_cast<const char*>(buffer)[offset]));   \
 				return;                                                                                                \
 			}                                                                                                          \
-			LOG_ERROR_NEW("Merging a cell in [{}, {}] encounters an error, column does not contain {} type", index,    \
+			LOG_ERROR("Merging a cell in [{}, {}] encounters an error, column does not contain {} type", index,        \
 				m_rows, StandardType::EnumToString(type));                                                             \
 		},                                                                                                             \
 		m_data[index]);                                                                                                \
@@ -628,8 +628,8 @@ public:
 					map.emplace(m_rows, _type{});                                                                      \
 					return;                                                                                            \
 				}                                                                                                      \
-				LOG_ERROR_NEW("Merging a cell in [{}, {}] encounters an error, column does not contain {} type",       \
-					index, m_rows, StandardType::EnumToString(type));                                                  \
+				LOG_ERROR("Merging a cell in [{}, {}] encounters an error, column does not contain {} type", index,    \
+					m_rows, StandardType::EnumToString(type));                                                         \
 			},                                                                                                         \
 			m_data[index]);                                                                                            \
 		offset += sizeof(bool);                                                                                        \
@@ -719,7 +719,7 @@ public:
 
 					break;
 				default:
-					LOG_ERROR_NEW("Unexpected column type for table: {}", StandardType::EnumToString(type));
+					LOG_ERROR("Unexpected column type for table: {}", StandardType::EnumToString(type));
 					return;
 				}
 				++index;
@@ -778,7 +778,7 @@ public:
 						const auto it{ map.find(row) };
 						if (it == map.end()) {
 							result += "Error: Cell does not exist, nothing to print";
-							LOG_ERROR_NEW("Cell [{}, {}] {} {} does not exist", column, row, id,
+							LOG_ERROR("Cell [{}, {}] {} {} does not exist", column, row, id,
 								StandardType::EnumToString(type));
 							return;
 						}
@@ -867,7 +867,7 @@ public:
 						const auto it{ map.find(row) };
 						if (it == map.end()) {
 							data += "\"Error: Cell does not exist, nothing to print\"";
-							LOG_ERROR_NEW("Cell [{}, {}] {} {} does not exist", column, row, id,
+							LOG_ERROR("Cell [{}, {}] {} {} does not exist", column, row, id,
 								StandardType::EnumToString(type));
 							return;
 						}
@@ -1015,7 +1015,8 @@ public:
 
 		void* buffer{ malloc(m_bufferSize) };
 		if (buffer == nullptr) [[unlikely]] {
-			LOG_ERROR_NEW("Cannot allocate memory for encoding table. Error №{}: {}", errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Cannot allocate memory for encoding table. Error №{}: {}", error, std::strerror(error));
 			return nullptr;
 		}
 

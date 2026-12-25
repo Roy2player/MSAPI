@@ -279,8 +279,7 @@ public:
 			, m_durationType{ durationType }
 		{
 			if (UINT64(durationType) >= UINT64(Timer::Duration::Type::Max)) [[unlikely]] {
-
-				LOG_WARNING_NEW("Invalid duration type for parameter {}, type: {}. Nanoseconds is used", name,
+				LOG_WARNING("Invalid duration type for parameter {}, type: {}. Nanoseconds is used", name,
 					Timer::Duration::EnumToString(durationType));
 			}
 		}
@@ -416,8 +415,7 @@ public:
 			, m_durationType{ durationType }
 		{
 			if (UINT64(durationType) >= UINT64(Timer::Duration::Type::Max)) [[unlikely]] {
-
-				LOG_WARNING_NEW("Invalid duration type for parameter {}, type: {}. Nanoseconds is used", name,
+				LOG_WARNING("Invalid duration type for parameter {}, type: {}. Nanoseconds is used", name,
 					Timer::Duration::EnumToString(durationType));
 			}
 		}
@@ -886,10 +884,10 @@ protected:
  * @param ip (out) IP address of application [std::string]. INADDR_LOOPBACK by default.
  * @param port (out) Port of application [unsigned short]. Can't be equal to zero.
  * @param managerPort (out) Port of manager [unsigned short]. Can't be equal to zero.
- * @param logLevel (internal) Level of logging, WARNING by default.
- * @param logInConsole (internal) Enable logging in console, false by default.
- * @param logInFile (internal) Enable logging in file, false by default.
- * @param separateDaysLogging (internal) Enable separating log files by days, true by default.
+ * @param logLevel (internal) Level of logging, if empty - default level will be used.
+ * @param logInConsole (internal) Control logging in console, if empty - default behavior will be used.
+ * @param logInFile (internal) Control logging in file, if empty - default behavior will be used.
+ * @param separateDaysLogging (internal) Control separating log files by days, if empty - default behavior will be used.
  *
  * @return 0 if something went wrong, otherwise 1.
  */
@@ -910,7 +908,6 @@ protected:
 			std::cerr << "Invalid type of name in parameters, string is expected." << std::endl;                       \
 		}                                                                                                              \
 	}                                                                                                                  \
-	MSAPI::logger.SetName(name);                                                                                       \
                                                                                                                        \
 	unsigned int ip{ INADDR_LOOPBACK };                                                                                \
 	if (const auto* ipStr{ parameters.GetValue("ip") }; ipStr != nullptr) {                                            \
@@ -987,16 +984,6 @@ protected:
 		return 1;                                                                                                      \
 	}                                                                                                                  \
                                                                                                                        \
-	std::string executablePath;                                                                                        \
-	executablePath.resize(512);                                                                                        \
-	MSAPI::Helper::GetExecutableDir(executablePath);                                                                   \
-	if (executablePath.empty()) {                                                                                      \
-		std::cerr << "Cannot get executable path." << std::endl;                                                       \
-		return 1;                                                                                                      \
-	}                                                                                                                  \
-                                                                                                                       \
-	MSAPI::logger.SetParentPath(executablePath + "../");                                                               \
-                                                                                                                       \
 	if (const auto* logLevelStr{ parameters.GetValue("logLevel") }; logLevelStr != nullptr) {                          \
 		if (const auto* value{ std::get_if<std::string>(&logLevelStr->GetValue()) }; value != nullptr) {               \
 			if (!value->empty()) {                                                                                     \
@@ -1007,14 +994,11 @@ protected:
 						std::cerr << "Invalid log level in parameters: " << *value << "." << std::endl;                \
 						return 1;                                                                                      \
 					}                                                                                                  \
-					MSAPI::logger.SetLevelSave(static_cast<MSAPI::Log::Level>(logLevel));                              \
+					if (!MSAPI::logger.SetLevel(static_cast<MSAPI::Log::Level>(logLevel))) {                           \
+						std::std::cerr << "Failed to set log level." << std::endl;                                     \
+						return 1;                                                                                      \
+					}                                                                                                  \
 				}                                                                                                      \
-				else {                                                                                                 \
-					MSAPI::logger.SetLevelSave(MSAPI::Log::Level::WARNING);                                            \
-				}                                                                                                      \
-			}                                                                                                          \
-			else {                                                                                                     \
-				MSAPI::logger.SetLevelSave(MSAPI::Log::Level::WARNING);                                                \
 			}                                                                                                          \
 		}                                                                                                              \
 		else {                                                                                                         \
@@ -1022,51 +1006,59 @@ protected:
 			return 1;                                                                                                  \
 		}                                                                                                              \
 	}                                                                                                                  \
-	else {                                                                                                             \
-		MSAPI::logger.SetLevelSave(MSAPI::Log::Level::WARNING);                                                        \
-	}                                                                                                                  \
                                                                                                                        \
 	if (const auto* logInConsoleStr{ parameters.GetValue("logInConsole") }; logInConsoleStr != nullptr) {              \
 		if (const auto* value{ std::get_if<std::string>(&logInConsoleStr->GetValue()) }; value != nullptr) {           \
-			MSAPI::logger.SetToConsole(*value == "true");                                                              \
+			if (!MSAPI::logger.SetToConsole(*value == "true")) {                                                       \
+				std::cerr << "Failed to set log to console." << std::endl;                                             \
+				return 1;                                                                                              \
+			}                                                                                                          \
 		}                                                                                                              \
 		else {                                                                                                         \
 			std::cerr << "Invalid type of log in console in parameters, string is expected." << std::endl;             \
 			return 1;                                                                                                  \
 		}                                                                                                              \
 	}                                                                                                                  \
-	else {                                                                                                             \
-		MSAPI::logger.SetToConsole(false);                                                                             \
-	}                                                                                                                  \
                                                                                                                        \
 	if (const auto* logInFileStr{ parameters.GetValue("logInFile") }; logInFileStr != nullptr) {                       \
 		if (const auto* value{ std::get_if<std::string>(&logInFileStr->GetValue()) }; value != nullptr) {              \
-			MSAPI::logger.SetToFile(*value == "true");                                                                 \
+			if (!MSAPI::logger.SetToFile(*value == "true")) {                                                          \
+				std::cerr << "Failed to set log to file." << std::endl;                                                \
+				return 1;                                                                                              \
+			}                                                                                                          \
 		}                                                                                                              \
 		else {                                                                                                         \
 			std::cerr << "Invalid type of log in file in parameters, string is expected." << std::endl;                \
 			return 1;                                                                                                  \
 		}                                                                                                              \
 	}                                                                                                                  \
-	else {                                                                                                             \
-		MSAPI::logger.SetToFile(false);                                                                                \
-	}                                                                                                                  \
                                                                                                                        \
 	if (const auto* separateDaysLoggingStr{ parameters.GetValue("separateDaysLogging") };                              \
 		separateDaysLoggingStr != nullptr) {                                                                           \
                                                                                                                        \
 		if (const auto* value{ std::get_if<std::string>(&separateDaysLoggingStr->GetValue()) }; value != nullptr) {    \
-			MSAPI::logger.SetSeparateDays(*value == "true");                                                           \
+			if (!MSAPI::logger.SetSeparateDays(*value == "true")) {                                                    \
+				std::cerr << "Failed to set separate days logging" << std::endl;                                       \
+				return 1;                                                                                              \
+			}                                                                                                          \
 		}                                                                                                              \
 		else {                                                                                                         \
 			std::cerr << "Invalid type of separate days logging in parameters, string is expected." << std::endl;      \
 			return 1;                                                                                                  \
 		}                                                                                                              \
 	}                                                                                                                  \
-	else {                                                                                                             \
-		MSAPI::logger.SetSeparateDays(true);                                                                           \
+                                                                                                                       \
+	std::string executablePath;                                                                                        \
+	executablePath.resize(512);                                                                                        \
+	MSAPI::Helper::GetExecutableDir(executablePath);                                                                   \
+	if (executablePath.empty()) {                                                                                      \
+		std::cerr << "Failed to get executable directory." << std::endl;                                               \
+		return 1;                                                                                                      \
 	}                                                                                                                  \
                                                                                                                        \
-	MSAPI::logger.Start();
+	if (!MSAPI::logger.Start(name, executablePath + "../")) [[unlikely]] {                                             \
+		std::cerr << "Failed to start logger." << std::endl;                                                           \
+		return 1;                                                                                                      \
+	}
 
 #endif // MSAPI_APPLICATION_H

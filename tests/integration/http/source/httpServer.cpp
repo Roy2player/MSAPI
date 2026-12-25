@@ -28,7 +28,7 @@ HTTPServer::HTTPServer()
 	path.resize(512);
 	MSAPI::Helper::GetExecutableDir(path);
 	if (path.empty()) [[unlikely]] {
-		LOG_ERROR_NEW("{}", "Error getting executable directory path");
+		LOG_ERROR("{}", "Error getting executable directory path");
 		MSAPI::Server::HandleDeleteRequest();
 		return;
 	}
@@ -48,7 +48,7 @@ HTTPServer::HTTPServer()
 		if (!buildSourcePath(sourcePath, path, key)
 			|| !MSAPI::Protocol::HTTP::IHandler::AddSourcePath(key, sourcePath.Get())) [[unlikely]] {
 
-			LOG_WARNING_NEW("Cannot add path for key: \"{}\", path: \"{}\"", key, path);
+			LOG_WARNING("Cannot add path for key: \"{}\", path: \"{}\"", key, path);
 		}
 	}
 }

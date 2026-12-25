@@ -74,7 +74,7 @@ endif
 COMPILE_FLAGS := $(CPPFLAGS) -DMSAPI_ALWAYS_INLINE=$(ALWAYS_INLINE) \
     $(WARNINGS) -std=c++26 -fconcepts-diagnostics-depth=2 -fdiagnostics-color=always \
     $(PROFILE_FLAGS) $(CXXFLAGS)
-LINK_FLAGS := -static-libstdc++ -static-libgcc $(PROFILE_LINK_FLAGS) $(LDFLAGS)
+LINK_FLAGS := -static-libstdc++ -static-libgcc $(PROFILE_LINK_FLAGS) -Werror $(LDFLAGS)
 
 # Make tracks file timestamps, so use a separate cache for each compiler and flag combination.
 COMPILER := $(shell command -v $(firstword $(CXX)))

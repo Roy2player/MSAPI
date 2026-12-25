@@ -91,7 +91,8 @@ int64_t Timer::Event::GetId() const { return m_uid; }
 	LOG_DEBUG("Stop timer event, id: " + _S(m_uid));                                                                   \
                                                                                                                        \
 	if (timer_delete(m_id) != 0) {                                                                                     \
-		LOG_ERROR("timer_delete, id " + _S(m_uid) + ". Error №" + _S(errno) + ": " + std::strerror(errno));            \
+		const auto error{ errno };                                                                                     \
+		LOG_ERROR("timer_delete, id " + _S(m_uid) + ". Error №" + _S(error) + ": " + std::strerror(error));            \
 		return ret;                                                                                                    \
 	}                                                                                                                  \
 	m_isRunning = false;
@@ -130,13 +131,15 @@ bool Timer::Event::Start(const time_t timeToCall, const time_t timeToRepeatCall,
 #define TMP_MSAPI_TIMER_EVENT_START_END                                                                                \
 	int res{ timer_create(CLOCK_REALTIME, &m_sev, &m_id) };                                                            \
 	if (res != 0) {                                                                                                    \
-		LOG_ERROR("timer_create, id: " + _S(m_uid) + ". Error №" + _S(errno) + ": " + std::strerror(errno));           \
+		const auto error{ errno };                                                                                     \
+		LOG_ERROR("timer_create, id: " + _S(m_uid) + ". Error №" + _S(error) + ": " + std::strerror(error));           \
 		return false;                                                                                                  \
 	}                                                                                                                  \
                                                                                                                        \
 	res = timer_settime(m_id, 0, &m_its, nullptr);                                                                     \
 	if (res != 0) {                                                                                                    \
-		LOG_ERROR("timer_settime, id: " + _S(m_uid) + ". Error №" + _S(errno) + ": " + std::strerror(errno));          \
+		const auto error{ errno };                                                                                     \
+		LOG_ERROR("timer_settime, id: " + _S(m_uid) + ". Error №" + _S(error) + ": " + std::strerror(error));          \
 		return false;                                                                                                  \
 	}                                                                                                                  \
                                                                                                                        \
@@ -424,46 +427,7 @@ double Timer::GetTimer() const
 
 std::chrono::time_point<std::chrono::high_resolution_clock> Timer::GetPoint() const { return m_point; }
 
-std::string Timer::ToString() const
-{
-	int64_t timestamp{ std::chrono::time_point_cast<std::chrono::seconds>(m_point).time_since_epoch().count() };
-	auto year{ static_cast<uint16_t>(timestamp / SECONDS_IN_YEAR) };
-	timestamp -= INT64(year) * SECONDS_IN_YEAR;
-	auto day{ static_cast<uint16_t>(timestamp / SECONDS_IN_DAY) };
-	timestamp -= INT64(day) * SECONDS_IN_DAY;
-
-	bool isLeap{ (1970 + year) % 4 == 0 };
-	auto extraDays{ static_cast<uint16_t>(isLeap ? (year + 2) / 4 - 1 : (year + 2) / 4) };
-	if (extraDays > day) {
-		--year;
-		isLeap = (1970 + year) % 4 == 0;
-		day = static_cast<uint16_t>(day + 365 + static_cast<int32_t>(isLeap) - extraDays);
-	}
-	else {
-		day -= extraDays;
-	}
-
-	auto hour{ static_cast<uint8_t>(timestamp / SECONDS_IN_HOUR) };
-	timestamp -= SECONDS_IN_HOUR * hour;
-	auto minute{ static_cast<uint8_t>(timestamp / SECONDS_IN_MINUTE) };
-	auto second{ static_cast<uint8_t>(timestamp - static_cast<uint16_t>(minute) * SECONDS_IN_MINUTE) };
-
-	uint8_t month{};
-	for (uint8_t index{}; index < 12; ++index) {
-		if (const auto daysPerMonth{ static_cast<uint16_t>(HOW_MUCH_DAYS_PER_MONTH(index, isLeap)) };
-			day >= daysPerMonth) {
-
-			++month;
-			day -= daysPerMonth;
-		}
-		else {
-			break;
-		}
-	}
-
-	return std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:09}", year + 1970, ++month, ++day, hour, minute, second,
-		std::chrono::time_point_cast<std::chrono::nanoseconds>(m_point).time_since_epoch().count() % 1000000000);
-}
+std::string Timer::ToString() const { return std::format("{}", *this); }
 
 int64_t Timer::GetSeconds() const
 {

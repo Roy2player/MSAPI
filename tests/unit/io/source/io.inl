@@ -109,7 +109,7 @@ FORCE_INLINE [[nodiscard]] bool Io()
 		{
 			if (!path.empty() && IO::HasPath(path)) {
 				if (!IO::Remove</*Buffer=*/512>(path)) {
-					LOG_ERROR_NEW("Cannot remove test dir: {}, clean it before next test execution", path);
+					LOG_ERROR("Cannot remove test dir: {}, clean it before next test execution", path);
 				}
 			}
 		}

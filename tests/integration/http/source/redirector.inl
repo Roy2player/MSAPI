@@ -178,7 +178,7 @@ FORCE_INLINE RedirectClient::~RedirectClient() noexcept
 FORCE_INLINE [[nodiscard]] bool RedirectClient::Send(const std::string_view text) const
 {
 	if (m_connection == nullptr) [[unlikely]] {
-		LOG_ERROR_NEW("{}", "HTTP test client attempted to send with no connection");
+		LOG_ERROR("{}", "HTTP test client attempted to send with no connection");
 		return false;
 	}
 
@@ -188,7 +188,7 @@ FORCE_INLINE [[nodiscard]] bool RedirectClient::Send(const std::string_view text
 FORCE_INLINE [[nodiscard]] std::string RedirectClient::Read()
 {
 	if (m_connection == nullptr) [[unlikely]] {
-		LOG_ERROR_NEW("{}", "HTTP test client attempted to read with no connection");
+		LOG_ERROR("{}", "HTTP test client attempted to read with no connection");
 		return {};
 	}
 
@@ -198,7 +198,7 @@ FORCE_INLINE [[nodiscard]] std::string RedirectClient::Read()
 	}
 
 	if (!IsClosed()) {
-		LOG_ERROR_NEW("{}", "HTTP test client timed out waiting for remote disconnection");
+		LOG_ERROR("{}", "HTTP test client timed out waiting for remote disconnection");
 	}
 
 	const MSAPI::Lock::Atomic::Guard _{ m_responseLock };
@@ -240,7 +240,7 @@ FORCE_INLINE [[nodiscard]] std::array<uint16_t, 3> FindRedirectPorts() noexcept
 		sockets[index] = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
 		if (sockets[index] == -1) [[unlikely]] {
 			const auto error{ errno };
-			LOG_ERROR_NEW("Port fixture socket failed, errno: {}, error: \"{}\"", error, std::strerror(error));
+			LOG_ERROR("Port fixture socket failed, errno: {}, error: \"{}\"", error, std::strerror(error));
 			isValid = false;
 			break;
 		}
@@ -253,7 +253,7 @@ FORCE_INLINE [[nodiscard]] std::array<uint16_t, 3> FindRedirectPorts() noexcept
 			|| getsockname(sockets[index], reinterpret_cast<sockaddr*>(&address), &length) != 0) [[unlikely]] {
 
 			const auto error{ errno };
-			LOG_ERROR_NEW("Port fixture bind failed, errno: {}, error: \"{}\"", error, std::strerror(error));
+			LOG_ERROR("Port fixture bind failed, errno: {}, error: \"{}\"", error, std::strerror(error));
 			isValid = false;
 			break;
 		}
@@ -289,7 +289,7 @@ FORCE_INLINE [[nodiscard]] bool ExpectRedirect(MSAPI::Test::Test& t, const uint1
 
 FORCE_INLINE [[nodiscard]] bool RedirectorProtocol()
 {
-	LOG_INFO_NEW("MSAPI INTEGRATION TEST: {}", "Independent HTTP redirector");
+	LOG_INFO("MSAPI INTEGRATION TEST: {}", "Independent HTTP redirector");
 	MSAPI::Test::Test t;
 	const auto ports{ FindRedirectPorts() };
 	RETURN_IF_FALSE(ports[0] != 0 && ports[1] != 0 && ports[2] != 0);

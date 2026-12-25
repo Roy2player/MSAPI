@@ -716,12 +716,12 @@ FORCE_INLINE [[nodiscard]] bool Base<Derived>::AssignPath(
 {
 	const MSAPI::Lock::AtomicRW::Guard<MSAPI::Lock::WRITE> _{ m_lock };
 	if (dir.empty() || name.empty() || name.find('/') != std::string_view::npos) [[unlikely]] {
-		LOG_WARNING_NEW("Cannot assign persistence path, directory: \"{}\", name: \"{}\"", dir, name);
+		LOG_WARNING("Cannot assign persistence path, directory: \"{}\", name: \"{}\"", dir, name);
 		return false;
 	}
 
 	if (m_file.value != -1 || m_timestampFile.value != -1) [[unlikely]] {
-		LOG_WARNING_NEW(
+		LOG_WARNING(
 			"Cannot change assigned persistence files, data fd: {}, timestamp fd: {}, directory: \"{}\", name: \"{}\"",
 			m_file.value, m_timestampFile.value, dir, name);
 		return false;
@@ -736,12 +736,12 @@ FORCE_INLINE [[nodiscard]] bool Base<Derived>::AssignPath(
 
 	// Reserve space for the null terminator of the longest path
 	if (dir.size() + addSeparator + 1 /* dot */ + name.size() + SUFFIX.size() >= CAPACITY) [[unlikely]] {
-		LOG_ERROR_NEW("Persistence path exceeds capacity: {}, directory: \"{}\", name: \"{}\"", CAPACITY, dir, name);
+		LOG_ERROR("Persistence path exceeds capacity: {}, directory: \"{}\", name: \"{}\"", CAPACITY, dir, name);
 		return false;
 	}
 
 	if (!path.Copy(dir) || (addSeparator && !path.Concatenate(std::string_view{ "/" }))) [[unlikely]] {
-		LOG_ERROR_NEW("Failed to build persistence directory path, directory: \"{}\"", dir);
+		LOG_ERROR("Failed to build persistence directory path, directory: \"{}\"", dir);
 		return false;
 	}
 
@@ -756,7 +756,7 @@ FORCE_INLINE [[nodiscard]] bool Base<Derived>::AssignPath(
 		|| !timestampPath.Copy(path.Get()) || !timestampPath.Concatenate(SUFFIX) || !timestampPath.NullTerminate())
 		[[unlikely]] {
 
-		LOG_ERROR_NEW("Failed to build persistence paths, path: \"{}\"", path.Get());
+		LOG_ERROR("Failed to build persistence paths, path: \"{}\"", path.Get());
 		return false;
 	}
 
@@ -764,21 +764,20 @@ FORCE_INLINE [[nodiscard]] bool Base<Derived>::AssignPath(
 	m_file = MSAPI::IO::FileGuard{ path.Get(), O_RDWR | O_CREAT | O_APPEND, 0644 };
 	if (m_file.value == -1) [[unlikely]] {
 		const auto error{ errno };
-		LOG_ERROR_NEW(
-			"Cannot open persistence data file: \"{}\". Error №{}: {}", path.Get(), error, std::strerror(error));
+		LOG_ERROR("Cannot open persistence data file: \"{}\". Error №{}: {}", path.Get(), error, std::strerror(error));
 		return false;
 	}
 
 	m_timestampFile = MSAPI::IO::FileGuard{ timestampPath.Get(), O_RDWR | O_CREAT, 0644 };
 	if (m_timestampFile.value == -1) [[unlikely]] {
 		const auto error{ errno };
-		LOG_ERROR_NEW("Cannot open persistence timestamp file: \"{}\". Error №{}: {}", timestampPath.Get(), error,
+		LOG_ERROR("Cannot open persistence timestamp file: \"{}\". Error №{}: {}", timestampPath.Get(), error,
 			std::strerror(error));
 		m_file.Clear();
 		return false;
 	}
 
-	LOG_DEBUG_NEW("Persistence files opened, data path: \"{}\", data fd: {}, timestamp path: \"{}\", timestamp fd: {}",
+	LOG_DEBUG("Persistence files opened, data path: \"{}\", data fd: {}, timestamp path: \"{}\", timestamp fd: {}",
 		path.Get(), m_file.value, timestampPath.Get(), m_timestampFile.value);
 	return true;
 }
@@ -794,7 +793,7 @@ template <typename Derived> FORCE_INLINE [[nodiscard]] bool Base<Derived>::Read(
 	// Invalid file descriptors before successful path assignment are rejected by IO
 	const MSAPI::Lock::AtomicRW::Guard<MSAPI::Lock::WRITE> _{ m_lock };
 	if (!Self().IsEmptyImpl()) [[unlikely]] {
-		LOG_WARNING_NEW("Interrupt the attempt to read records into a nonempty container, data fd: {}", m_file.value);
+		LOG_WARNING("Interrupt the attempt to read records into a nonempty container, data fd: {}", m_file.value);
 		return false;
 	}
 
@@ -807,7 +806,7 @@ template <typename Derived> FORCE_INLINE [[nodiscard]] bool Base<Derived>::Read(
 	struct stat timestampStat { };
 	if (fstat(m_timestampFile.value, &timestampStat) == -1) [[unlikely]] {
 		const auto error{ errno };
-		LOG_ERROR_NEW("Cannot get status of persistence timestamp file, fd: {}. Error №{}: {}", m_timestampFile.value,
+		LOG_ERROR("Cannot get status of persistence timestamp file, fd: {}. Error №{}: {}", m_timestampFile.value,
 			error, std::strerror(error));
 		Self().ClearImpl();
 		return false;
@@ -824,7 +823,7 @@ template <typename Derived> FORCE_INLINE [[nodiscard]] bool Base<Derived>::Read(
 		m_timestamp = timestamp;
 	}
 
-	LOG_DEBUG_NEW("Records are read successfully, data fd: {}", m_file.value);
+	LOG_DEBUG("Records are read successfully, data fd: {}", m_file.value);
 	return true;
 }
 
@@ -865,7 +864,7 @@ FORCE_INLINE [[nodiscard]] bool Base<Derived>::SaveRecord(const Record& record) 
 		return false;
 	}
 
-	LOG_DEBUG_NEW("Record at: {} saved, data fd: {}", m_timestamp.ToString(), m_file.value);
+	LOG_DEBUG("Record at: {} saved, data fd: {}", m_timestamp.ToString(), m_file.value);
 	return true;
 }
 
@@ -1000,7 +999,7 @@ FORCE_INLINE [[nodiscard]] bool Single<Container, Type>::SaveImpl() noexcept
 			return false;
 		}
 
-		LOG_DEBUG_NEW("Records at: {} overwritten, data fd: {}, entries: {}", BaseT::m_timestamp.ToString(),
+		LOG_DEBUG("Records at: {} overwritten, data fd: {}, entries: {}", BaseT::m_timestamp.ToString(),
 			BaseT::m_file.value, m_container.size());
 
 		for (auto& object : m_container) {
@@ -1023,8 +1022,8 @@ FORCE_INLINE [[nodiscard]] bool Single<Container, Type>::SaveImpl() noexcept
 		return false;
 	}
 
-	LOG_DEBUG_NEW("Records at: {} saved, data fd: {}, new entries: {}", BaseT::m_timestamp.ToString(),
-		BaseT::m_file.value, std::ranges::distance(unsaved));
+	LOG_DEBUG("Records at: {} saved, data fd: {}, new entries: {}", BaseT::m_timestamp.ToString(), BaseT::m_file.value,
+		std::ranges::distance(unsaved));
 
 	while (begin != end) {
 		// Friend access
@@ -1177,8 +1176,8 @@ FORCE_INLINE [[nodiscard]] bool Pair<Map, Key, Value>::Emplace(const Key& key, V
 	if constexpr (ModifyPolicy == MODIFY_NOTIFY) {
 		if (modification.has_value()) {
 			const auto& [before, after] = *modification;
-			LOG_INFO_NEW("Persistence object is modified from: {}, to: {}, data fd: {}, key: {}, create time: {}, "
-						 "previous modify time: {}, current modify time: {}",
+			LOG_INFO("Persistence object is modified from: {}, to: {}, data fd: {}, key: {}, create time: {}, "
+					 "previous modify time: {}, current modify time: {}",
 				before.GetValue(), after.GetValue(), file, before.GetKey(), before.GetCreateTime().ToString(),
 				before.GetModifyTime().ToString(), after.GetModifyTime().ToString());
 		}
@@ -1225,7 +1224,7 @@ FORCE_INLINE [[nodiscard]] bool Pair<Map, Key, Value>::SaveImpl() noexcept
 			return false;
 		}
 
-		LOG_DEBUG_NEW("Records at: {} overwritten, data fd: {}, entries: {}", BaseT::m_timestamp.ToString(),
+		LOG_DEBUG("Records at: {} overwritten, data fd: {}, entries: {}", BaseT::m_timestamp.ToString(),
 			BaseT::m_file.value, m_map.size());
 
 		for (auto& [_, object] : m_map) {
@@ -1248,8 +1247,8 @@ FORCE_INLINE [[nodiscard]] bool Pair<Map, Key, Value>::SaveImpl() noexcept
 		return false;
 	}
 
-	LOG_DEBUG_NEW("Records at: {} saved, data fd: {}, new entries: {}", BaseT::m_timestamp.ToString(),
-		BaseT::m_file.value, std::ranges::distance(unsaved));
+	LOG_DEBUG("Records at: {} saved, data fd: {}, new entries: {}", BaseT::m_timestamp.ToString(), BaseT::m_file.value,
+		std::ranges::distance(unsaved));
 
 	for (const auto& key : m_unsavedKeys) {
 		// Friend access

@@ -67,12 +67,12 @@ void Manager::HandleMetadata(
 	const std::shared_ptr<MSAPI::Connection::Data>& connectionData, const std::string_view metadata)
 {
 	if (connectionData != m_clientConnection) {
-		LOG_ERROR_NEW("Metadata update from unknown connection id: {}", connectionData->GetConnectionId());
+		LOG_ERROR("Metadata update from unknown connection id: {}", connectionData->GetConnectionId());
 		MSAPI::ActionsCounter::IncrementActionsNumber();
 		return;
 	}
 
-	LOG_DEBUG_NEW("Handle metadata update, connection id: {}", connectionData->GetConnectionId());
+	LOG_DEBUG("Handle metadata update, connection id: {}", connectionData->GetConnectionId());
 	m_metadata = metadata;
 	MSAPI::ActionsCounter::IncrementActionsNumber();
 }
@@ -81,19 +81,19 @@ void Manager::HandleParameters(const std::shared_ptr<MSAPI::Connection::Data>& c
 	const std::map<uint64_t, std::variant<standardTypes>>& parameters)
 {
 	if (connectionData != m_clientConnection) {
-		LOG_ERROR_NEW("Parameters response from unknown connection id: {}", connectionData->GetConnectionId());
+		LOG_ERROR("Parameters response from unknown connection id: {}", connectionData->GetConnectionId());
 		MSAPI::ActionsCounter::IncrementActionsNumber();
 		return;
 	}
 
-	LOG_DEBUG_NEW("Handle parameters response, connection id: {}", connectionData->GetConnectionId());
+	LOG_DEBUG("Handle parameters response, connection id: {}", connectionData->GetConnectionId());
 	m_parametersResponse = parameters;
 	MSAPI::ActionsCounter::IncrementActionsNumber();
 }
 
 void Manager::HandleIncomeDisconnect(const std::shared_ptr<MSAPI::Connection::Data>& connectionData)
 {
-	LOG_PROTOCOL_NEW("Connection id: {}", connectionData->GetConnectionId());
+	LOG_PROTOCOL("Connection id: {}", connectionData->GetConnectionId());
 	MSAPI::ActionsCounter::IncrementActionsNumber();
 }
 

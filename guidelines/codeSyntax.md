@@ -144,7 +144,7 @@ public:
 - When provided, the overload must use the signature `FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(EnumType value) noexcept`. A member overload must also be declared `static`. The declaration must pass the enum by value without `const`; the definition must add `const`, following [Declaration, definition, and call](#declaration-definition-and-call).
 - The implementation must use a `switch` with an explicit case for every enumerator, including any sentinels, and return string literals through `std::string_view`. Cases for `Undefined` and `Max` must return `"Undefined"` and `"Max"`, respectively.
 - When the enum has a `Max` sentinel, the function must contain a `static_assert` comparing `U(EnumType::Max)` with its expected numeric value to flag changes requiring a coverage review. Explicitly numbered or sparse enums still require checking every enumerator because additions may leave `Max` unchanged.
-- The `default` case must log the unrecognized numeric value using `LOG_ERROR_NEW` and `U(value)`, following [Logging](logging.md), then return `"Unknown"`.
+- The `default` case must log the unrecognized numeric value using `LOG_ERROR` and `U(value)`, following [Logging](logging.md), then return `"Unknown"`.
 - `EnumToString` switches, their `static_assert` coverage checks, and unknown-value logging must stay synchronized whenever an enum changes.
 
 ```cpp
@@ -164,7 +164,7 @@ FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(const State v
     case State::Max:
         return "Max";
     default:
-        LOG_ERROR_NEW("Unknown state: {}", U(value));
+        LOG_ERROR("Unknown state: {}", U(value));
         return "Unknown";
     }
 }

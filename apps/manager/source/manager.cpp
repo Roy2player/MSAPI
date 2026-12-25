@@ -130,7 +130,7 @@ Manager::Manager()
 		if (!buildSourcePath(sourcePath, path, key)
 			|| !MSAPI::Protocol::HTTP::IHandler::AddSourcePath(key, sourcePath.Get())) [[unlikely]] {
 
-			LOG_WARNING_NEW("Cannot add path for key: \"{}\", path: \"{}\"", key, path);
+			LOG_WARNING("Cannot add path for key: \"{}\", path: \"{}\"", key, path);
 		}
 	}
 }
@@ -197,19 +197,19 @@ void Manager::HandleWebSocket(
 
 	const auto* uid{ json.GetValueType<uint64_t>("uid") };
 	if (uid == nullptr) {
-		LOG_DEBUG_NEW("Json does not contain \"uid\" {}", json.ToString());
+		LOG_DEBUG("Json does not contain \"uid\" {}", json.ToString());
 		return;
 	}
 
 	const auto* event{ json.GetValueType<uint64_t>("event") };
 	if (event == nullptr) {
-		LOG_DEBUG_NEW("Json does not contain \"event\" {}", json.ToString());
+		LOG_DEBUG("Json does not contain \"event\" {}", json.ToString());
 		return;
 	}
 
 	const auto* type{ json.GetValueType<uint64_t>("type") };
 	if (type == nullptr) {
-		LOG_DEBUG_NEW("Json does not contain \"type\" {}", json.ToString());
+		LOG_DEBUG("Json does not contain \"type\" {}", json.ToString());
 		return;
 	}
 
@@ -221,7 +221,7 @@ void Manager::HandleWebSocket(
 		(void)m_streamsDistributor.Collect(*uid, *event, connectionData, std::move(json));
 		return;
 	default:
-		LOG_WARNING_NEW("Unexpected type event is reserved {}",
+		LOG_WARNING("Unexpected type event is reserved {}",
 			MSAPI::Protocol::WebSocket::Events::EnumToString(
 				static_cast<MSAPI::Protocol::WebSocket::Events::Type>(*type)));
 		return;
@@ -359,7 +359,7 @@ void Manager::HandlePauseRequest()
 		const MSAPI::Lock::AtomicRW::Guard<MSAPI::Lock::WRITE> _{ m_portToCreatedAppLock };
 		for (const auto& [port, createdAppData] : m_portToCreatedApp) {
 			if (createdAppData->connectionData == nullptr) [[unlikely]] {
-				LOG_WARNING_NEW("Created app on port {} still did not connect and cannot be deleted", port);
+				LOG_WARNING("Created app on port {} still did not connect and cannot be deleted", port);
 				continue;
 			}
 			MSAPI::Protocol::Standard::SendActionDelete(createdAppData->connectionData->GetConnection());
@@ -386,7 +386,7 @@ void Manager::HandleParameters(const std::shared_ptr<MSAPI::Connection::Data>& c
 {
 	const auto portIt{ parameters.find(1000007) };
 	if (portIt == parameters.end()) {
-		LOG_WARNING_NEW("Parameters update without port, connection id: {}", connectionData->GetConnectionId());
+		LOG_WARNING("Parameters update without port, connection id: {}", connectionData->GetConnectionId());
 		return;
 	}
 
@@ -543,14 +543,14 @@ void Manager::HandleMetadata(
 				return false;
 			})) {
 
-			LOG_ERROR_NEW("Metadata update from unknown app, connection id: {}", connectionData->GetConnectionId());
+			LOG_ERROR("Metadata update from unknown app, connection id: {}", connectionData->GetConnectionId());
 			return;
 		}
 	}
 
 	LOG_DEBUG("Metadata update for app: " + createdAppData->appData->type);
 	if (!createdAppData->appData->metadata.empty()) {
-		LOG_WARNING_NEW("Metadata for app: {} is already handled", createdAppData->hash);
+		LOG_WARNING("Metadata for app: {} is already handled", createdAppData->hash);
 		return;
 	}
 
@@ -952,7 +952,7 @@ void Manager::CheckVforkedApps()
 					return false;
 				})) {
 
-				LOG_WARNING_NEW("Termination of unrecognized pthread is reserved, pid {}", pid);
+				LOG_WARNING("Termination of unrecognized pthread is reserved, pid {}", pid);
 				continue;
 			}
 		}

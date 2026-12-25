@@ -164,7 +164,7 @@ public:
 		case Type::Max:
 			return "Max";
 		default:
-			LOG_ERROR_NEW("Unknown type: {}", U(type));
+			LOG_ERROR("Unknown type: {}", U(type));
 			return "Unknown";
 		}
 	}

@@ -128,7 +128,8 @@ template <AutoClearPtrT T> FORCE_INLINE AutoClearPtr<T>::AutoClearPtr()
 	if constexpr (!std::is_same_v<T, void>) {
 		m_ptr = static_cast<T*>(malloc(sizeof(T)));
 		if (m_ptr == nullptr) [[unlikely]] {
-			LOG_ERROR_NEW("Bad malloc of {}. Error №{}: {}", sizeof(T), errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Bad malloc of {}. Error №{}: {}", sizeof(T), error, std::strerror(error));
 		}
 	}
 }
@@ -137,7 +138,8 @@ template <AutoClearPtrT T> FORCE_INLINE AutoClearPtr<T>::AutoClearPtr(const uint
 {
 	m_ptr = static_cast<T*>(malloc(size));
 	if (m_ptr == nullptr) [[unlikely]] {
-		LOG_ERROR_NEW("Bad malloc of {}. Error №{}: {}", size, errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR("Bad malloc of {}. Error №{}: {}", size, error, std::strerror(error));
 	}
 }
 
@@ -176,7 +178,8 @@ template <AutoClearPtrT T> FORCE_INLINE [[nodiscard]] T* AutoClearPtr<T>::Reallo
 {
 	auto* const newPtr{ static_cast<T*>(realloc(m_ptr, newSize)) };
 	if (newPtr == nullptr) [[unlikely]] {
-		LOG_ERROR_NEW("Bad realloc to {}. Error №{}: {}", newSize, errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR("Bad realloc to {}. Error №{}: {}", newSize, error, std::strerror(error));
 		return nullptr;
 	}
 

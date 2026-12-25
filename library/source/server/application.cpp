@@ -68,7 +68,7 @@ bool Application::Parameter::RegisterValidation(const uint64_t id)
 					m_error = std::format("Parameter {}({}) is less than min value: {} < {}", m_name, id,
 						m_printFunc(static_cast<int>(*arg)), m_printFunc(static_cast<int>(std::get<S>(m_min.value()))));
 					valid = false;
-					LOG_INFO_NEW("Parameter is registered with error. {}. Started value: {}, min: {}, max: {}", m_error,
+					LOG_INFO("Parameter is registered with error. {}. Started value: {}, min: {}, max: {}", m_error,
 						m_printFunc(static_cast<int>(*arg)), m_printFunc(static_cast<int>(std::get<S>(m_min.value()))),
 						m_max.has_value() ? m_printFunc(static_cast<int>(std::get<S>(m_max.value()))) : "");
 				}
@@ -76,13 +76,13 @@ bool Application::Parameter::RegisterValidation(const uint64_t id)
 					m_error = std::format("Parameter {}({}) is greater than max value: {} > {}", m_name, id,
 						m_printFunc(static_cast<int>(*arg)), m_printFunc(static_cast<int>(std::get<S>(m_max.value()))));
 					valid = false;
-					LOG_INFO_NEW("Parameter is registered with error. {}. Started value: {}, min: {}, max: {}", m_error,
+					LOG_INFO("Parameter is registered with error. {}. Started value: {}, min: {}, max: {}", m_error,
 						m_printFunc(static_cast<int>(*arg)),
 						m_min.has_value() ? m_printFunc(static_cast<int>(std::get<S>(m_min.value()))) : "",
 						m_printFunc(static_cast<int>(std::get<S>(m_max.value()))));
 				}
 				else {
-					LOG_INFO_NEW("Parameter {}({}) is registered. Started value: {}, min: {}, max: {}", m_name, id,
+					LOG_INFO("Parameter {}({}) is registered. Started value: {}, min: {}, max: {}", m_name, id,
 						m_printFunc(static_cast<int>(*arg)),
 						m_min.has_value() ? m_printFunc(static_cast<int>(std::get<S>(m_min.value()))) : "",
 						m_max.has_value() ? m_printFunc(static_cast<int>(std::get<S>(m_max.value()))) : "");
@@ -143,16 +143,15 @@ bool Application::Parameter::RegisterValidation(const uint64_t id)
 				}
 
 				if (valid) {
-					LOG_INFO_NEW(
-						"Parameter {}({}) is registered. Started value: {}, min: {}, max: {}, can be empty: {}", m_name,
-						id, arg->has_value() ? m_printFunc(static_cast<int>(arg->value())) : "",
+					LOG_INFO("Parameter {}({}) is registered. Started value: {}, min: {}, max: {}, can be empty: {}",
+						m_name, id, arg->has_value() ? m_printFunc(static_cast<int>(arg->value())) : "",
 						m_min.has_value() ? m_printFunc(static_cast<int>(std::get<S>(m_min.value()))) : "",
 						m_max.has_value() ? m_printFunc(static_cast<int>(std::get<S>(m_max.value()))) : "",
 						_S(m_canBeEmpty));
 				}
 				else {
-					LOG_INFO_NEW("Parameter is registered with error. {}. Started value: {}, min: {}, max: "
-								 "{}, can be empty: {}",
+					LOG_INFO("Parameter is registered with error. {}. Started value: {}, min: {}, max: "
+							 "{}, can be empty: {}",
 						m_error, arg->has_value() ? m_printFunc(static_cast<int>(arg->value())) : "",
 						m_min.has_value() ? m_printFunc(static_cast<int>(std::get<S>(m_min.value()))) : "",
 						m_max.has_value() ? m_printFunc(static_cast<int>(std::get<S>(m_max.value()))) : "",
@@ -355,7 +354,7 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 						LOG_WARNING("Parameter is updated with error. " + m_error);
 					}
 					else {
-						LOG_INFO_NEW(
+						LOG_INFO(
 							"Parameter {}({}) is updated. Value: {}", m_name, id, m_printFunc(static_cast<int>(arg)));
 						m_error.clear();
 					}
@@ -400,7 +399,7 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 				}
 
 				if (*std::get<T*>(m_value) == arg) {
-					LOG_DEBUG_NEW("Skip parameter {}({}) with the same value: {}", m_name, id,
+					LOG_DEBUG("Skip parameter {}({}) with the same value: {}", m_name, id,
 						arg.has_value() ? m_printFunc(static_cast<int>(arg.value())) : "");
 					valid = m_error.empty();
 					return;
@@ -427,7 +426,7 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 
 				*std::get<T*>(m_value) = arg;
 				if (valid) {
-					LOG_INFO_NEW("Parameter {}({}) is updated. Value: {}", m_name, id,
+					LOG_INFO("Parameter {}({}) is updated. Value: {}", m_name, id,
 						arg.has_value() ? m_printFunc(static_cast<int>(arg.value())) : "");
 					m_error.clear();
 				}
@@ -615,7 +614,7 @@ Application::~Application() { HandlePauseRequest(); }
 
 void Application::Collect(const std::shared_ptr<Connection::Data>& connectionData, const Protocol::Standard::Data& data)
 {
-	LOG_PROTOCOL_NEW("Collect data from connection id: {}, {}", connectionData->GetConnectionId(), data.ToString());
+	LOG_PROTOCOL("Collect data from connection id: {}, {}", connectionData->GetConnectionId(), data.ToString());
 	switch (data.GetCipher()) {
 	case Protocol::Standard::CIPHER_ACTION_PAUSE:
 		HandlePauseRequest();
@@ -996,11 +995,11 @@ void Application::Collect(const std::shared_ptr<Connection::Data>& connectionDat
 	case Protocol::Standard::CIPHER_METADATA_RESPONSE: {
 		const auto it{ data.GetData().find(0) };
 		if (it == data.GetData().end()) {
-			LOG_ERROR_NEW("Metadata is empty, connection id: {}", connectionData->GetConnectionId());
+			LOG_ERROR("Metadata is empty, connection id: {}", connectionData->GetConnectionId());
 			return;
 		}
 		if (!std::holds_alternative<std::string>(it->second)) {
-			LOG_ERROR_NEW(
+			LOG_ERROR(
 				"Unexpected metadata type: {}, connection id: {}", data.ToString(), connectionData->GetConnectionId());
 			return;
 		}
@@ -1009,7 +1008,7 @@ void Application::Collect(const std::shared_ptr<Connection::Data>& connectionDat
 	}
 		return;
 	default:
-		LOG_ERROR_NEW("Unexpected data for collecting: {}, connection id: {}", data.ToString(),
+		LOG_ERROR("Unexpected data for collecting: {}, connection id: {}", data.ToString(),
 			connectionData->GetConnectionId());
 		return;
 	}
@@ -1029,35 +1028,35 @@ void Application::HandleDeleteRequest() { LOG_PROTOCOL("Action is skipped"); }
 
 void Application::HandleHello(const std::shared_ptr<Connection::Data>& connectionData)
 {
-	LOG_PROTOCOL_NEW("Action is skipped, connection id: {}", connectionData->GetConnectionId());
+	LOG_PROTOCOL("Action is skipped, connection id: {}", connectionData->GetConnectionId());
 }
 
 void Application::HandleMetadata(
 	const std::shared_ptr<Connection::Data>& connectionData, [[maybe_unused]] const std::string_view metadata)
 {
-	LOG_PROTOCOL_NEW("Action is skipped, connection id: {}", connectionData->GetConnectionId());
+	LOG_PROTOCOL("Action is skipped, connection id: {}", connectionData->GetConnectionId());
 }
 
 void Application::HandleParameters(const std::shared_ptr<Connection::Data>& connectionData,
 	[[maybe_unused]] const std::map<uint64_t, std::variant<standardTypes>>& parameters)
 {
-	LOG_PROTOCOL_NEW("Action is skipped, connection id: {}", connectionData->GetConnectionId());
+	LOG_PROTOCOL("Action is skipped, connection id: {}", connectionData->GetConnectionId());
 }
 
 void Application::HandleOutcomeDisconnect(const std::shared_ptr<Connection::Data>& connectionData)
 {
-	LOG_PROTOCOL_NEW("Connection id: {}", connectionData->GetConnectionId());
+	LOG_PROTOCOL("Connection id: {}", connectionData->GetConnectionId());
 	HandlePauseRequest();
 }
 
 void Application::HandleIncomeDisconnect(const std::shared_ptr<Connection::Data>& connectionData)
 {
-	LOG_PROTOCOL_NEW("Connection id: {}", connectionData->GetConnectionId());
+	LOG_PROTOCOL("Connection id: {}", connectionData->GetConnectionId());
 }
 
 void Application::HandleReconnect(const std::shared_ptr<Connection::Data>& connectionData)
 {
-	LOG_PROTOCOL_NEW("Connection id: {}", connectionData->GetConnectionId());
+	LOG_PROTOCOL("Connection id: {}", connectionData->GetConnectionId());
 	HandleRunRequest();
 }
 
@@ -1096,7 +1095,7 @@ void Application::RegisterConstParameter(const uint64_t id, ConstParameter&& par
 							return;
 						}
 
-						LOG_INFO_NEW("Const parameter {}({}) is registered. Value: {}", result.first->second.m_name, id,
+						LOG_INFO("Const parameter {}({}) is registered. Value: {}", result.first->second.m_name, id,
 							result.first->second.m_printFunc(static_cast<int>(*arg)));
 					}
 					else if constexpr (std::is_same_v<T, const bool*>) {
