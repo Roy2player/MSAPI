@@ -1025,7 +1025,8 @@ inline constexpr bool DIRECTLY{};
  *
  * @attention
  * - Constructing the logger disables synchronization between C and C++ I/O buffers.
- * - By default logging to file is enabled and logging to console is disabled.
+ * - By default logging to file is enabled and logging to console is disabled, the default logging level is Warning,
+ * separate days is disabled.
  * - Formatters must never log, directly or indirectly. A nested write can deadlock while the outer
  *   write holds a ring slot or the output lock.
  * - Use WriteToConsole() on the same logger instance for concurrent output to std::cout. Other instances
@@ -1105,7 +1106,7 @@ private:
 	std::atomic<bool> m_doSeparateDays{};
 	std::atomic<bool> m_toFile{ true };
 	std::atomic<bool> m_toConsole{};
-	std::atomic<Level> m_level{ Level::Undefined };
+	std::atomic<Level> m_level{ Level::Warning };
 	Timer::Event m_timerToSeparate{ this };
 
 public:
@@ -1217,8 +1218,6 @@ public:
 	 *
 	 * @note On starting the logger it will attempt to allocate buffers.
 	 * @note File path is: "{parentDirectory}/{name}_{YYYY-MM-DD_HH:MM:SS.NNNNNNNNN}.log"
-	 *
-	 * @attention Level must be set to a valid value before starting the logger.
 	 *
 	 * @tparam NameType Universal reference string type for name.
 	 *
