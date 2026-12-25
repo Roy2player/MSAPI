@@ -210,7 +210,7 @@ bool Application::Parameter::RegisterValidation(const uint64_t id)
 				}
 			}
 			else if constexpr (std::is_same_v<T, bool*>) {
-				LOG_INFO("Parameter {}({}) is registered. Started value: {}", m_name, id, arg);
+				LOG_INFO("Parameter {}({}) is registered. Started value: {}", m_name, id, *arg);
 			}
 			else if constexpr (std::is_same_v<T, std::string*>) {
 				if (arg->empty() && !m_canBeEmpty) {
@@ -430,25 +430,25 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 			}
 			else if constexpr (is_float_type<T>) {
 				if (Helper::FloatEqual(*std::get<T*>(m_value), arg)) {
-					LOG_DEBUG("Skip parameter {}({}) with the same value: {}", m_name, id, *arg);
+					LOG_DEBUG("Skip parameter {}({}) with the same value: {}", m_name, id, _S(arg));
 					valid = m_error.empty();
 					return;
 				}
 
 				if (m_min.has_value() && Helper::FloatLess(arg, std::get<S>(m_min.value()))) {
-					m_error = std::format("Parameter {}({}) is less than min value: {} < {}", m_name, id, *arg,
+					m_error = std::format("Parameter {}({}) is less than min value: {} < {}", m_name, id, _S(arg),
 						_S(std::get<S>(m_min.value())));
 					valid = false;
 					LOG_WARNING("Parameter is updated with error. {}", m_error);
 				}
 				else if (m_max.has_value() && Helper::FloatGreater(arg, std::get<S>(m_max.value()))) {
-					m_error = std::format("Parameter {}({}) is greater than max value: {} > {}", m_name, id, *arg,
+					m_error = std::format("Parameter {}({}) is greater than max value: {} > {}", m_name, id, _S(arg),
 						_S(std::get<S>(m_max.value())));
 					valid = false;
 					LOG_WARNING("Parameter is updated with error. {}", m_error);
 				}
 				else {
-					LOG_INFO(std::format("Parameter {}({}) is updated. Value: {}", m_name, id, *arg));
+					LOG_INFO(std::format("Parameter {}({}) is updated. Value: {}", m_name, id, _S(arg)));
 					m_error.clear();
 				}
 				*std::get<T*>(m_value) = arg;

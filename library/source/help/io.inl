@@ -21,6 +21,8 @@
 #ifndef MSAPI_IO_INL
 #define MSAPI_IO_INL
 
+#include "macros.inl"
+#include "meta.inl"
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
@@ -571,7 +573,15 @@ FORCE_INLINE [[nodiscard]] bool List(T<std::string>& container, PathOrDirType pa
 Definitions
 ---------------------------------------------------------------------------------*/
 
+} // namespace IO
+
+} // namespace MSAPI
+
 #include "log.inl"
+
+namespace MSAPI {
+
+namespace IO {
 
 /*---------------------------------------------------------------------------------
 FileGuard

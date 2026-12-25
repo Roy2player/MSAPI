@@ -514,7 +514,15 @@ public:
 Definitions
 ---------------------------------------------------------------------------------*/
 
+} // namespace Lock
+
+} // namespace MSAPI
+
 #include "log.inl"
+
+namespace MSAPI {
+
+namespace Lock {
 
 /*---------------------------------------------------------------------------------
 NamedMutex

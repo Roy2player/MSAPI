@@ -1373,7 +1373,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] bool GetDoSeparate() const noexcept
+	FORCE_INLINE [[nodiscard]] bool GetDoSeparateDays() const noexcept
 	{
 		return m_doSeparateDays.load(std::memory_order_acquire);
 	}
@@ -1389,7 +1389,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] bool SetDoSeparate(const bool value) noexcept
+	FORCE_INLINE [[nodiscard]] bool SetDoSeparateDays(const bool value) noexcept
 	{
 		const Lock::Atomic::TryGuard lifecycleLock{ m_lifecycleLock };
 		if (!lifecycleLock.OwnsLock()) [[unlikely]] {

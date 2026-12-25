@@ -799,7 +799,7 @@ uint16_t Manager::CreateApp(const uint64_t hash, const MSAPI::Json& parameters, 
 		}
 	}
 
-	int16_t logLevel{ static_cast<int16_t>(MSAPI::Log::Level::WARNING) };
+	int16_t logLevel{ static_cast<int16_t>(MSAPI::Log::Level::Warning) };
 	const auto* parametersLogLevel{ parameters.GetValue("logLevel") };
 	if (parametersLogLevel != nullptr) {
 		const auto* parametersLogLevelValue{ std::get_if<std::string>(&parametersLogLevel->GetValue()) };
@@ -814,8 +814,8 @@ uint16_t Manager::CreateApp(const uint64_t hash, const MSAPI::Json& parameters, 
 				return 0;
 			}
 
-			if (logLevel < static_cast<int16_t>(MSAPI::Log::Level::ERROR)
-				|| logLevel > static_cast<int16_t>(MSAPI::Log::Level::PROTOCOL)) {
+			if (logLevel < static_cast<int16_t>(MSAPI::Log::Level::Error)
+				|| logLevel > static_cast<int16_t>(MSAPI::Log::Level::Protocol)) {
 
 				error = "Invalid log level in app parameters: " + *parametersLogLevelValue;
 				m_portGenerator.Erase(port);

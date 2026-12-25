@@ -39,23 +39,23 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[])
 	}
 	path += "../logs/";
 
-	if (!MSAPI::logger.SetLevel(MSAPI::Log::Level::Info)) [[unlikely]] {
+	if (!MSAPI::Log::logger.SetLevel(MSAPI::Log::Level::Info)) [[unlikely]] {
 		std::cerr << "Failed to set log level." << std::endl;
 		return 1;
 	}
-	if (!MSAPI::logger.SetToFile(true)) [[unlikely]] {
+	if (!MSAPI::Log::logger.SetToFile(true)) [[unlikely]] {
 		std::cerr << "Failed to set log to file." << std::endl;
 		return 1;
 	}
-	if (!MSAPI::logger.SetToConsole(false)) [[unlikely]] {
+	if (!MSAPI::Log::logger.SetToConsole(false)) [[unlikely]] {
 		std::cerr << "Failed to set log to console." << std::endl;
 		return 1;
 	}
-	if (!MSAPI::logger.SetSeparateDays(true)) [[unlikely]] {
+	if (!MSAPI::Log::logger.SetDoSeparateDays(true)) [[unlikely]] {
 		std::cerr << "Failed to set separate days." << std::endl;
 		return 1;
 	}
-	if (!MSAPI::logger.Start("Manager", path)) [[unlikely]] {
+	if (!MSAPI::Log::logger.Start("Manager", path)) [[unlikely]] {
 		std::cerr << "Failed to start logger." << std::endl;
 		return 1;
 	}
