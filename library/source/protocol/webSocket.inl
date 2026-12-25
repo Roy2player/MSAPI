@@ -685,8 +685,8 @@ FORCE_INLINE Data::Data(const std::span<const uint8_t> payload, const Opcode opc
 	}
 
 	if (opcode > MSAPI::Protocol::WebSocket::Data::Opcode::Binary) [[unlikely]] {
-		LOG_WARNING_NEW("WebSocket {} frame payload size cannot be > 125 "
-						"bytes, provided: {}",
+		LOG_WARNING("WebSocket {} frame payload size cannot be > 125 "
+					"bytes, provided: {}",
 			EnumToString(opcode), payloadSize);
 		CheckAndAddMaskForEmptyData(mask);
 		return;
@@ -735,7 +735,7 @@ FORCE_INLINE Data::Data(const std::span<const uint8_t> payload, const Opcode opc
 FORCE_INLINE Data::Data(RecvBuffer& recvBuffer)
 {
 	if (const auto size{ recvBuffer.GetBufferSize() }; size != 2) [[unlikely]] {
-		LOG_ERROR_NEW("Unexpected size of recv buffer {} != 2", size);
+		LOG_ERROR("Unexpected size of recv buffer {} != 2", size);
 		return;
 	}
 
@@ -912,7 +912,7 @@ FORCE_INLINE void Data::MergePayload(const Data& other) noexcept
 	}
 
 	if (std::numeric_limits<size_t>::max() - currentPayloadSize < otherPayloadSize) [[unlikely]] {
-		LOG_WARNING_NEW(
+		LOG_WARNING(
 			"Cannot merge WebSocket data, total payload size exceeds size_t max value, current: {}, incoming: {}",
 			currentPayloadSize, otherPayloadSize);
 		return;
@@ -1026,7 +1026,7 @@ FORCE_INLINE [[nodiscard]] std::string_view Data::EnumToString(const Opcode valu
 	case Opcode::Pong:
 		return "Pong";
 	default:
-		LOG_WARNING_NEW("Unknown WebSocket opcode {}", U(value));
+		LOG_WARNING("Unknown WebSocket opcode {}", U(value));
 		return "Unknown";
 	}
 }
@@ -1067,7 +1067,7 @@ FORCE_INLINE [[nodiscard]] std::string_view Data::EnumToString(const CloseStatus
 	case CloseStatusCode::TLSHandshakeFailure:
 		return "TLS handshake failure";
 	default:
-		LOG_WARNING_NEW("Unknown WebSocket close status code {}", U(value));
+		LOG_WARNING("Unknown WebSocket close status code {}", U(value));
 		return "Unknown";
 	}
 }
@@ -1105,8 +1105,7 @@ FORCE_INLINE [[nodiscard]] Data Data::CreateClose(const T statusCode, const std:
 		if (!reason.empty()) {
 			const auto reasonSize{ reason.size() };
 			if (reasonSize > 123) [[unlikely]] {
-				LOG_WARNING_NEW(
-					"WebSocket Close frame reason size must be less than or equal to 123 bytes, provided: {}",
+				LOG_WARNING("WebSocket Close frame reason size must be less than or equal to 123 bytes, provided: {}",
 					reasonSize);
 
 #define TMP_MSAPI_PROTOCOL_WEBSOCKET_CREATE_CLOSE_ONLY_STATUS_CODE                                                     \
@@ -1243,14 +1242,14 @@ FORCE_INLINE Data::SplitGenerator<T>::SplitGenerator(
 {
 	const auto bufferSize{ m_buffer.size() };
 	if (bufferSize < 4) [[unlikely]] {
-		LOG_WARNING_NEW(
+		LOG_WARNING(
 			"WebSocket SplitGenerator buffer size must be greater than or equal to 4, provided: {}", bufferSize);
 		m_offset = bufferSize;
 		return;
 	}
 
 	if (const auto opcode{ m_data.GetOpcode() }; opcode != Opcode::Text && opcode != Opcode::Binary) [[unlikely]] {
-		LOG_WARNING_NEW("WebSocket SplitGenerator can be used only with Text and Binary messages, provided opcode: {}",
+		LOG_WARNING("WebSocket SplitGenerator can be used only with Text and Binary messages, provided opcode: {}",
 			EnumToString(opcode));
 		m_offset = bufferSize;
 		return;
@@ -1258,7 +1257,7 @@ FORCE_INLINE Data::SplitGenerator<T>::SplitGenerator(
 
 	if (step == 0) [[unlikely]] {
 		const auto autoStep{ std::min(bufferSize / 4, size_t{ 65535 }) };
-		LOG_WARNING_NEW(
+		LOG_WARNING(
 			"WebSocket SplitGenerator step must be greater than 0, provided: {}, will be used {}", step, autoStep);
 		m_step = autoStep;
 		return;
@@ -1266,7 +1265,7 @@ FORCE_INLINE Data::SplitGenerator<T>::SplitGenerator(
 
 	if (step >= bufferSize) [[unlikely]] {
 		const auto autoStep{ std::min(bufferSize / 4, size_t{ 65535 }) };
-		LOG_WARNING_NEW("WebSocket SplitGenerator step must be less than buffer size {}, provided: {}, will be used {}",
+		LOG_WARNING("WebSocket SplitGenerator step must be less than buffer size {}, provided: {}, will be used {}",
 			bufferSize, step, autoStep);
 		m_step = autoStep;
 		return;
@@ -1426,7 +1425,7 @@ Free
 
 FORCE_INLINE [[nodiscard]] bool Send(Connection& connection, const Data& data)
 {
-	LOG_PROTOCOL_NEW("Send {} to connection id: {}", data.ToString(), connection.GetId());
+	LOG_PROTOCOL("Send {} to connection id: {}", data.ToString(), connection.GetId());
 	const std::span<const uint8_t> buffer{ data.GetBuffer() };
 	return connection.Send(buffer.data(), buffer.size(), MSG_NOSIGNAL);
 }
@@ -1460,12 +1459,12 @@ FORCE_INLINE void IHandler::Collect(const std::shared_ptr<Connection::Data>& con
 	const auto connectionId{ connectionData->GetConnectionId() };
 
 	if (!m_application->IsRunning()) [[unlikely]] {
-		LOG_PROTOCOL_NEW(
+		LOG_PROTOCOL(
 			"Application is not running. Collecting is rejected {}, connection id: {}", data.ToString(), connectionId);
 		return;
 	}
 
-	LOG_PROTOCOL_NEW("Collecting {}, connection id: {}", data.ToString(), connectionId);
+	LOG_PROTOCOL("Collecting {}, connection id: {}", data.ToString(), connectionId);
 
 	if (!data.IsValid()) [[unlikely]] {
 		return;
@@ -1478,8 +1477,8 @@ FORCE_INLINE void IHandler::Collect(const std::shared_ptr<Connection::Data>& con
 			Lock::Atomic::Guard _{ m_fragmentedDataLock };
 			const auto it{ m_connectionIdToFragmentedData.find(connectionId) };
 			if (it == m_connectionIdToFragmentedData.end()) {
-				LOG_WARNING_NEW("Received continuation frame without initial fragment, message will be "
-								"ignored, connection id: {}",
+				LOG_WARNING("Received continuation frame without initial fragment, message will be "
+							"ignored, connection id: {}",
 					connectionId);
 				return;
 			}
@@ -1501,7 +1500,7 @@ FORCE_INLINE void IHandler::Collect(const std::shared_ptr<Connection::Data>& con
 		if (data.IsFinal()) {
 			dataRef.m_buffer[0] |= 0b10000000;
 
-			LOG_PROTOCOL_NEW("Final {}, connection id {}", dataRef.ToString(), connectionId);
+			LOG_PROTOCOL("Final {}, connection id {}", dataRef.ToString(), connectionId);
 			const auto dataSizeMb{ static_cast<double>(dataRef.GetPayloadSize()) / Data::MB + Data::MAXIMUM_HEADER_MB };
 			HandleWebSocket(connectionData, std::move(fragmentedDataPtr->data));
 			Lock::Atomic::Guard _{ m_fragmentedDataLock };
@@ -1527,8 +1526,8 @@ FORCE_INLINE void IHandler::Collect(const std::shared_ptr<Connection::Data>& con
 
 			if (auto it{ m_connectionIdToFragmentedData.find(connectionId) };
 				it != m_connectionIdToFragmentedData.end()) [[unlikely]] {
-				LOG_WARNING_NEW("Received new fragmented message while previous fragmented message is not "
-								"completed, message will be overwritten, connection id: {}",
+				LOG_WARNING("Received new fragmented message while previous fragmented message is not "
+							"completed, message will be overwritten, connection id: {}",
 					connectionId);
 				m_storedFragmentedDataSizeMb
 					-= static_cast<double>(it->second.data.GetPayloadSize()) / Data::MB + Data::MAXIMUM_HEADER_MB;
@@ -1559,16 +1558,16 @@ FORCE_INLINE void IHandler::Collect(const std::shared_ptr<Connection::Data>& con
 				be16toh(*reinterpret_cast<const uint16_t*>(payloadPtr))) };
 			if (payloadSize > 2) {
 				const auto reason{ std::string_view(reinterpret_cast<const char*>(payloadPtr + 2), payloadSize - 2) };
-				LOG_PROTOCOL_NEW("Close frame received, status code: {} \"{}\", reason: {}, connection id: {}",
+				LOG_PROTOCOL("Close frame received, status code: {} \"{}\", reason: {}, connection id: {}",
 					static_cast<uint16_t>(statusCode), Data::EnumToString(statusCode), reason, connectionId);
 			}
 			else {
-				LOG_PROTOCOL_NEW("Close frame received, status code: {} \"{}\", connection id: {}",
+				LOG_PROTOCOL("Close frame received, status code: {} \"{}\", connection id: {}",
 					static_cast<uint16_t>(statusCode), Data::EnumToString(statusCode), connectionId);
 			}
 		}
 		else {
-			LOG_PROTOCOL_NEW("Close frame received without status code, connection id: {}", connectionId);
+			LOG_PROTOCOL("Close frame received without status code, connection id: {}", connectionId);
 		}
 
 		data.m_buffer[0] |= 0b00010000; // Set RSV3 to signal that it is a response to close message
@@ -1589,7 +1588,7 @@ FORCE_INLINE void IHandler::Collect(const std::shared_ptr<Connection::Data>& con
 		HandleWebSocketPong(connectionData, std::move(data));
 		return;
 	default:
-		LOG_WARNING_NEW("Unknown WebSocket opcode: {}, connection id: {}", U(data.GetOpcode()), connectionId);
+		LOG_WARNING("Unknown WebSocket opcode: {}, connection id: {}", U(data.GetOpcode()), connectionId);
 		return;
 	}
 
@@ -1604,7 +1603,7 @@ FORCE_INLINE [[nodiscard]] double IHandler::GetFragmentedDataLimit() const noexc
 FORCE_INLINE [[nodiscard]] bool IHandler::SetFragmentedDataLimit(const double limitMb)
 {
 	if (Helper::FloatLess(limitMb, 0.)) [[unlikely]] {
-		LOG_WARNING_NEW("WebSocket fragmented data limit must be greater than or equal to 0, provided: {}", limitMb);
+		LOG_WARNING("WebSocket fragmented data limit must be greater than or equal to 0, provided: {}", limitMb);
 		return false;
 	}
 
@@ -1614,8 +1613,8 @@ FORCE_INLINE [[nodiscard]] bool IHandler::SetFragmentedDataLimit(const double li
 	}
 
 	Lock::Atomic::Guard _{ m_fragmentedDataLock };
-	LOG_PROTOCOL_NEW("WebSocket fragmented data limit changed from {:.17f} MB to {:.17f} MB",
-		m_storedFragmentedDataLimitMb, limitMb);
+	LOG_PROTOCOL("WebSocket fragmented data limit changed from {:.17f} MB to {:.17f} MB", m_storedFragmentedDataLimitMb,
+		limitMb);
 	m_storedFragmentedDataLimitMb = limitMb;
 	if (ratio < 0) {
 		(void)PurgeStoredData<CHECK_BEFORE>();
@@ -1656,7 +1655,7 @@ template <bool T> FORCE_INLINE [[nodiscard]] bool IHandler::PurgeStoredData()
 	while (it != m_timerToFragmentedData.end()) {
 		m_storedFragmentedDataSizeMb
 			-= static_cast<double>(it->second->data.GetPayloadSize()) / Data::MB + Data::MAXIMUM_HEADER_MB;
-		LOG_WARNING_NEW(
+		LOG_WARNING(
 			"WebSocket fragmented data purged for connection id: {} due to limit exceed", it->second->connectionId);
 		m_connectionIdToFragmentedData.erase(it->second->connectionId);
 		it = m_timerToFragmentedData.erase(it);
@@ -1676,7 +1675,7 @@ FORCE_INLINE [[nodiscard]] bool IHandler::CheckLimitsForStored(
 		+ Data::MAXIMUM_HEADER_MB };
 	// If fragment cannot be stored for sure, do not purge anything
 	if (Helper::FloatGreater(additionalSizeMb + storedFragmentSize, m_storedFragmentedDataLimitMb)) {
-		LOG_WARNING_NEW(
+		LOG_WARNING(
 			"WebSocket income data is dropped and stored data is purged for connection id: {} due to limit exceed",
 			connectionId);
 		m_connectionIdToFragmentedData.erase(connectionId);
@@ -1699,7 +1698,7 @@ FORCE_INLINE [[nodiscard]] bool IHandler::CheckLimitsForStored(
 FORCE_INLINE [[nodiscard]] bool IHandler::CheckLimitForNew(const double additionalSizeMb, const uint64_t connectionId)
 {
 	if (Helper::FloatGreater(additionalSizeMb, m_storedFragmentedDataLimitMb)) [[unlikely]] {
-		LOG_WARNING_NEW("WebSocket fragment from connection id: {} is skipped due to limit exceed", connectionId);
+		LOG_WARNING("WebSocket fragment from connection id: {} is skipped due to limit exceed", connectionId);
 		return false;
 	}
 

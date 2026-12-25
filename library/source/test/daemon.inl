@@ -140,21 +140,6 @@ public:
 	Daemon& operator=(Daemon&&) = delete;
 
 	/**************************
-	 * @brief Open a TCP socket connection.
-	 *
-	 * @param port Connection port.
-	 * @param domain Domain to connect.
-	 *
-	 * @return Id of new connection or empty if something went wrong.
-	 *
-	 * @todo Check if domain is valid and if it is IP (mean ConnectionToDomainOrIp).
-	 * @todo Store by port/ip 64-bit value
-	 *
-	 * @todo Add tests coverage.
-	 */
-	FORCE_INLINE [[nodiscard]] std::optional<int> ConnectToDomain(uint16_t port, const std::string& domain);
-
-	/**************************
 	 * @brief Start main Server process in new separated pthread, waiting until it is running or stopped. Port will be
 	 * free only when Daemon is destroyed.
 	 *
@@ -261,32 +246,13 @@ template <typename T> FORCE_INLINE Daemon<T>::~Daemon()
 	}
 }
 
-template <typename T>
-FORCE_INLINE [[nodiscard]] std::optional<int> Daemon<T>::ConnectToDomain(
-	[[maybe_unused]] const uint16_t port, [[maybe_unused]] const std::string& domain)
-{
-	// Legacy function is not used, but contain some context. Let's keep it.
-	//
-	// int id;
-	// do {
-	// 	id = m_connectionIdGenerator.fetch_add(1, std::memory_order_relaxed);
-	// } while (m_connectionsDataToId.find(id) != m_connectionsDataToId.end());
-	// LOG_INFO("Daemon is connecting to domain: " + domain + ", id: " + _S(id));
-	// if (!m_application->ConnectOpen(id, inet_addr(Helper::DomainToIp(domain.c_str()).c_str()), port, false)) {
-	// 	return {};
-	// }
-	// m_connectionsDataToId.insert({ id, { port, domain } });
-	// return id;
-	return {};
-}
-
 template <typename T> FORCE_INLINE [[nodiscard]] bool Daemon<T>::Start(const uint32_t ip, const uint16_t port)
 {
 	auto state{ m_application.Server::GetState() };
 	const auto stoppedStateCount{ m_application.Server::GetStoppedStateCount() };
 
 	if (state == Server::State::Running) {
-		LOG_ERROR_NEW("Application is in running state, port: {}", port);
+		LOG_ERROR("Application is in running state, port: {}", port);
 		return false;
 	}
 
@@ -303,7 +269,7 @@ template <typename T> FORCE_INLINE [[nodiscard]] bool Daemon<T>::Start(const uin
 
 	if (!m_pthreadAttributes.IsValid()) [[unlikely]] {
 		PORTS.erase(port);
-		LOG_ERROR_NEW("Pthread for daemon is not created, pthread attributes are not valid, port: {}", port);
+		LOG_ERROR("Pthread for daemon is not created, pthread attributes are not valid, port: {}", port);
 		return false;
 	}
 
@@ -312,7 +278,7 @@ template <typename T> FORCE_INLINE [[nodiscard]] bool Daemon<T>::Start(const uin
 			pthread_create(&m_pthread, &m_pthreadAttributes.Get(), StartingRequest, static_cast<void*>(&m_appData)) };
 		result != 0) {
 
-		LOG_ERROR_NEW("Pthread for daemon is not created. Error №{}: {}", result, std::strerror(result));
+		LOG_ERROR("Pthread for daemon is not created. Error №{}: {}", result, std::strerror(result));
 		return false;
 	}
 
@@ -326,7 +292,7 @@ template <typename T> FORCE_INLINE [[nodiscard]] bool Daemon<T>::Start(const uin
 		}
 
 		if (stoppedStateCount != m_application.Server::GetStoppedStateCount()) {
-			LOG_ERROR_NEW("Stopped state count is increased, port: {}", port);
+			LOG_ERROR("Stopped state count is increased, port: {}", port);
 			break;
 		}
 
@@ -357,12 +323,12 @@ FORCE_INLINE [[nodiscard]] std::unique_ptr<Daemon<T>> Daemon<T>::Create(std::str
 		port = static_cast<uint16_t>(mersenne() % (65535 - 3000) + 3000);
 
 		if (++counter >= 50000) {
-			LOG_ERROR_NEW("Cannot generate a unique port for app: {}", name);
+			LOG_ERROR("Cannot generate a unique port for app: {}", name);
 			return {};
 		}
 	} while (true);
 
-	LOG_DEBUG_NEW("Creating application name: {}, port: {}", name, port);
+	LOG_DEBUG("Creating application name: {}, port: {}", name, port);
 	if (!daemon->Start(INADDR_LOOPBACK, port)) {
 		return {};
 	}
@@ -374,16 +340,16 @@ template <typename T> FORCE_INLINE [[nodiscard]] void* Daemon<T>::StartingReques
 {
 	// Pthread is not cancelable, it is finished cooperatively and cleans up its resources itself
 	if (const auto result{ pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, nullptr) }; result != 0) [[unlikely]] {
-		LOG_ERROR_NEW("Failed to disable pthread cancellation. Error №{}: {}", result, std::strerror(result));
+		LOG_ERROR("Failed to disable pthread cancellation. Error №{}: {}", result, std::strerror(result));
 	}
 
 	const auto pid{ gettid() };
-	LOG_DEBUG_NEW("Pthread function is called, PID: {}", pid);
+	LOG_DEBUG("Pthread function is called, PID: {}", pid);
 	const auto* serverParameters{ static_cast<Daemon<T>::AppData*>(appData) };
 	T* server{ serverParameters->GetApp() };
 	Lock::Atomic::Guard _{ *serverParameters->GetLock() };
 	server->Start(serverParameters->GetIp(), serverParameters->GetPort());
-	LOG_DEBUG_NEW("Pthread function is finished, PID: {}", pid);
+	LOG_DEBUG("Pthread function is finished, PID: {}", pid);
 	return nullptr;
 }
 

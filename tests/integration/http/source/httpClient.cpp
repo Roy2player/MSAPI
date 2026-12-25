@@ -30,7 +30,7 @@ void HTTPClient::HandleBuffer(MSAPI::RecvBuffer& recvBuffer)
 	MSAPI::DataHeader header{ recvBuffer.GetBuffer() };
 	MSAPI_HANDLER_HTTP_PRESET
 
-	LOG_ERROR("Unknown protocol: " + header.ToString());
+	LOG_ERROR("Unknown protocol: {}", header.ToString());
 }
 
 void HTTPClient::HandleHttp([[maybe_unused]] const std::shared_ptr<MSAPI::Connection::Data>& connectionData,

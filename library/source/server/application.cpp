@@ -44,22 +44,20 @@ bool Application::Parameter::RegisterValidation(const uint64_t id)
 						m_error = std::format("Parameter {}({}) is less than min value: {} < {}", m_name, id, *arg,
 							std::get<S>(m_min.value()));
 						valid = false;
-						LOG_INFO(std::format(
-							"Parameter is registered with error. {}. Started value: {}, min: {}, max: {}", m_error,
-							*arg, std::get<S>(m_min.value()), m_max.has_value() ? _S(std::get<S>(m_max.value())) : ""));
+						LOG_INFO("Parameter is registered with error. {}. Started value: {}, min: {}, max: {}", m_error,
+							*arg, std::get<S>(m_min.value()), m_max.has_value() ? _S(std::get<S>(m_max.value())) : "");
 					}
 					else if (m_max.has_value() && *arg > std::get<S>(m_max.value())) {
 						m_error = std::format("Parameter {}({}) is greater than max value: {} > {}", m_name, id, *arg,
 							std::get<S>(m_max.value()));
 						valid = false;
-						LOG_INFO(std::format(
-							"Parameter is registered with error. {}. Started value: {}, min: {}, max: {}", m_error,
-							*arg, m_min.has_value() ? _S(std::get<S>(m_min.value())) : "", std::get<S>(m_max.value())));
+						LOG_INFO("Parameter is registered with error. {}. Started value: {}, min: {}, max: {}", m_error,
+							*arg, m_min.has_value() ? _S(std::get<S>(m_min.value())) : "", std::get<S>(m_max.value()));
 					}
 					else {
-						LOG_INFO(std::format("Parameter {}({}) is registered. Started value: {}, min: {}, max: {}",
-							m_name, id, *arg, m_min.has_value() ? _S(std::get<S>(m_min.value())) : "",
-							m_max.has_value() ? _S(std::get<S>(m_max.value())) : ""));
+						LOG_INFO("Parameter {}({}) is registered. Started value: {}, min: {}, max: {}", m_name, id,
+							*arg, m_min.has_value() ? _S(std::get<S>(m_min.value())) : "",
+							m_max.has_value() ? _S(std::get<S>(m_max.value())) : "");
 					}
 					return;
 				}
@@ -68,7 +66,7 @@ bool Application::Parameter::RegisterValidation(const uint64_t id)
 					m_error = std::format("Parameter {}({}) is less than min value: {} < {}", m_name, id,
 						m_printFunc(static_cast<int>(*arg)), m_printFunc(static_cast<int>(std::get<S>(m_min.value()))));
 					valid = false;
-					LOG_INFO_NEW("Parameter is registered with error. {}. Started value: {}, min: {}, max: {}", m_error,
+					LOG_INFO("Parameter is registered with error. {}. Started value: {}, min: {}, max: {}", m_error,
 						m_printFunc(static_cast<int>(*arg)), m_printFunc(static_cast<int>(std::get<S>(m_min.value()))),
 						m_max.has_value() ? m_printFunc(static_cast<int>(std::get<S>(m_max.value()))) : "");
 				}
@@ -76,13 +74,13 @@ bool Application::Parameter::RegisterValidation(const uint64_t id)
 					m_error = std::format("Parameter {}({}) is greater than max value: {} > {}", m_name, id,
 						m_printFunc(static_cast<int>(*arg)), m_printFunc(static_cast<int>(std::get<S>(m_max.value()))));
 					valid = false;
-					LOG_INFO_NEW("Parameter is registered with error. {}. Started value: {}, min: {}, max: {}", m_error,
+					LOG_INFO("Parameter is registered with error. {}. Started value: {}, min: {}, max: {}", m_error,
 						m_printFunc(static_cast<int>(*arg)),
 						m_min.has_value() ? m_printFunc(static_cast<int>(std::get<S>(m_min.value()))) : "",
 						m_printFunc(static_cast<int>(std::get<S>(m_max.value()))));
 				}
 				else {
-					LOG_INFO_NEW("Parameter {}({}) is registered. Started value: {}, min: {}, max: {}", m_name, id,
+					LOG_INFO("Parameter {}({}) is registered. Started value: {}, min: {}, max: {}", m_name, id,
 						m_printFunc(static_cast<int>(*arg)),
 						m_min.has_value() ? m_printFunc(static_cast<int>(std::get<S>(m_min.value()))) : "",
 						m_max.has_value() ? m_printFunc(static_cast<int>(std::get<S>(m_max.value()))) : "");
@@ -108,16 +106,16 @@ bool Application::Parameter::RegisterValidation(const uint64_t id)
 					}
 
 					if (valid) {
-						LOG_INFO(std::format(
+						LOG_INFO(
 							"Parameter {}({}) is registered. Started value: {}, min: {}, max: {}, can be empty: {}",
 							m_name, id, _S(arg), m_min.has_value() ? _S(std::get<S>(m_min.value())) : "",
-							m_max.has_value() ? _S(std::get<S>(m_max.value())) : "", _S(m_canBeEmpty)));
+							m_max.has_value() ? _S(std::get<S>(m_max.value())) : "", _S(m_canBeEmpty));
 					}
 					else {
-						LOG_INFO(std::format("Parameter is registered with error. {}. Started value: {}, min: {}, max: "
-											 "{}, can be empty: {}",
+						LOG_INFO("Parameter is registered with error. {}. Started value: {}, min: {}, max: "
+								 "{}, can be empty: {}",
 							m_error, _S(arg), m_min.has_value() ? _S(std::get<S>(m_min.value())) : "",
-							m_max.has_value() ? _S(std::get<S>(m_max.value())) : "", _S(m_canBeEmpty)));
+							m_max.has_value() ? _S(std::get<S>(m_max.value())) : "", _S(m_canBeEmpty));
 					}
 
 					return;
@@ -143,16 +141,15 @@ bool Application::Parameter::RegisterValidation(const uint64_t id)
 				}
 
 				if (valid) {
-					LOG_INFO_NEW(
-						"Parameter {}({}) is registered. Started value: {}, min: {}, max: {}, can be empty: {}", m_name,
-						id, arg->has_value() ? m_printFunc(static_cast<int>(arg->value())) : "",
+					LOG_INFO("Parameter {}({}) is registered. Started value: {}, min: {}, max: {}, can be empty: {}",
+						m_name, id, arg->has_value() ? m_printFunc(static_cast<int>(arg->value())) : "",
 						m_min.has_value() ? m_printFunc(static_cast<int>(std::get<S>(m_min.value()))) : "",
 						m_max.has_value() ? m_printFunc(static_cast<int>(std::get<S>(m_max.value()))) : "",
 						_S(m_canBeEmpty));
 				}
 				else {
-					LOG_INFO_NEW("Parameter is registered with error. {}. Started value: {}, min: {}, max: "
-								 "{}, can be empty: {}",
+					LOG_INFO("Parameter is registered with error. {}. Started value: {}, min: {}, max: "
+							 "{}, can be empty: {}",
 						m_error, arg->has_value() ? m_printFunc(static_cast<int>(arg->value())) : "",
 						m_min.has_value() ? m_printFunc(static_cast<int>(std::get<S>(m_min.value()))) : "",
 						m_max.has_value() ? m_printFunc(static_cast<int>(std::get<S>(m_max.value()))) : "",
@@ -164,22 +161,21 @@ bool Application::Parameter::RegisterValidation(const uint64_t id)
 					m_error = std::format("Parameter {}({}) is less than min value: {} < {}", m_name, id, _S(arg),
 						_S(std::get<S>(m_min.value())));
 					valid = false;
-					LOG_INFO(std::format("Parameter is registered with error. {}. Started value: {}, min: {}, max: {}",
-						m_error, _S(arg), std::get<S>(m_min.value()),
-						m_max.has_value() ? _S(std::get<S>(m_max.value())) : ""));
+					LOG_INFO("Parameter is registered with error. {}. Started value: {}, min: {}, max: {}", m_error,
+						_S(arg), std::get<S>(m_min.value()), m_max.has_value() ? _S(std::get<S>(m_max.value())) : "");
 				}
 				else if (m_max.has_value() && Helper::FloatGreater(*arg, std::get<S>(m_max.value()))) {
 					m_error = std::format("Parameter {}({}) is greater than max value: {} > {}", m_name, id, _S(arg),
 						_S(std::get<S>(m_max.value())));
 					valid = false;
-					LOG_INFO(std::format("Parameter is registered with error. {}. Started value: {}, min: {}, max: {}",
-						m_error, _S(arg), m_min.has_value() ? _S(std::get<S>(m_min.value())) : "",
-						_S(std::get<S>(m_max.value()))));
+					LOG_INFO("Parameter is registered with error. {}. Started value: {}, min: {}, max: {}", m_error,
+						_S(arg), m_min.has_value() ? _S(std::get<S>(m_min.value())) : "",
+						_S(std::get<S>(m_max.value())));
 				}
 				else {
-					LOG_INFO(std::format("Parameter {}({}) is registered. Started value: {}, min: {}, max: {}", m_name,
-						id, _S(arg), m_min.has_value() ? _S(std::get<S>(m_min.value())) : "",
-						m_max.has_value() ? _S(std::get<S>(m_max.value())) : ""));
+					LOG_INFO("Parameter {}({}) is registered. Started value: {}, min: {}, max: {}", m_name, id, _S(arg),
+						m_min.has_value() ? _S(std::get<S>(m_min.value())) : "",
+						m_max.has_value() ? _S(std::get<S>(m_max.value())) : "");
 				}
 			}
 			else if constexpr (is_float_type_optional_ptr<T>) {
@@ -201,43 +197,43 @@ bool Application::Parameter::RegisterValidation(const uint64_t id)
 				}
 
 				if (valid) {
-					LOG_INFO(std::format("Parameter {}({}) is registered. Started value: {}, min: {}, max: "
-										 "{}, can be empty: {}",
+					LOG_INFO("Parameter {}({}) is registered. Started value: {}, min: {}, max: "
+							 "{}, can be empty: {}",
 						m_name, id, _S(arg), m_min.has_value() ? _S(std::get<S>(m_min.value())) : "",
-						m_max.has_value() ? _S(std::get<S>(m_max.value())) : "", _S(m_canBeEmpty)));
+						m_max.has_value() ? _S(std::get<S>(m_max.value())) : "", _S(m_canBeEmpty));
 				}
 				else {
-					LOG_INFO(std::format(
+					LOG_INFO(
 						"Parameter is registered with error. {}. Started value: {}, min: {}, max: {}, can be empty: {}",
 						m_error, _S(arg), m_min.has_value() ? _S(std::get<S>(m_min.value())) : "",
-						m_max.has_value() ? _S(std::get<S>(m_max.value())) : "", _S(m_canBeEmpty)));
+						m_max.has_value() ? _S(std::get<S>(m_max.value())) : "", _S(m_canBeEmpty));
 				}
 			}
 			else if constexpr (std::is_same_v<T, bool*>) {
-				LOG_INFO("Parameter " + m_name + "(" + _S(id) + ") is registered. Started value: " + _S(arg));
+				LOG_INFO("Parameter {}({}) is registered. Started value: {}", m_name, id, *arg);
 			}
 			else if constexpr (std::is_same_v<T, std::string*>) {
 				if (arg->empty() && !m_canBeEmpty) {
 					m_error = "Parameter " + m_name + "(" + _S(id) + ") is empty";
 					valid = false;
-					LOG_INFO("Parameter is registered with error. " + m_error + ". Started value: " + *arg
-						+ ", can be empty: " + _S(m_canBeEmpty));
+					LOG_INFO("Parameter is registered with error. {}. Started value: {}, can be empty: {}", m_error,
+						*arg, m_canBeEmpty);
 				}
 				else {
-					LOG_INFO("Parameter " + m_name + "(" + _S(id) + ") is registered. Started value: " + *arg
-						+ ", can be empty: " + _S(m_canBeEmpty));
+					LOG_INFO("Parameter {}({}) is registered. Started value: {}, can be empty: {}", m_name, id, *arg,
+						m_canBeEmpty);
 				}
 			}
 			else if constexpr (std::is_same_v<T, Timer*>) {
 				if (arg->Empty() && !m_canBeEmpty) {
 					m_error = "Parameter " + m_name + "(" + _S(id) + ") is empty";
 					valid = false;
-					LOG_INFO("Parameter is registered with error. " + m_error + ". Started value: " + arg->ToString()
-						+ ", can be empty: " + _S(m_canBeEmpty));
+					LOG_INFO("Parameter is registered with error. {}. Started value: {}, can be empty: {}", m_error,
+						arg->ToString(), m_canBeEmpty);
 				}
 				else {
-					LOG_INFO("Parameter " + m_name + "(" + _S(id) + ") is registered. Started value: " + arg->ToString()
-						+ ", can be empty: " + _S(m_canBeEmpty));
+					LOG_INFO("Parameter {}({}) is registered. Started value: {}, can be empty: {}", m_name, id,
+						arg->ToString(), m_canBeEmpty);
 				}
 			}
 			else if constexpr (std::is_same_v<T, Timer::Duration*>) {
@@ -259,32 +255,29 @@ bool Application::Parameter::RegisterValidation(const uint64_t id)
 				}
 
 				if (valid) {
-					LOG_INFO(std::format(
-						"Parameter {}({}) is registered. Started value: {}, min: {}, max: {}, can be empty: {}", m_name,
-						id, arg->ToString(m_durationType),
+					LOG_INFO("Parameter {}({}) is registered. Started value: {}, min: {}, max: {}, can be empty: {}",
+						m_name, id, arg->ToString(m_durationType),
 						m_min.has_value() ? std::get<S>(m_min.value()).ToString(m_durationType) : "",
-						m_max.has_value() ? std::get<S>(m_max.value()).ToString(m_durationType) : "",
-						_S(m_canBeEmpty)));
+						m_max.has_value() ? std::get<S>(m_max.value()).ToString(m_durationType) : "", m_canBeEmpty);
 				}
 				else {
-					LOG_INFO(std::format("Parameter is registered with error. {}. Started value: {}, min: {}, max: "
-										 "{}, can be empty: {}",
+					LOG_INFO("Parameter is registered with error. {}. Started value: {}, min: {}, max: "
+							 "{}, can be empty: {}",
 						m_error, arg->ToString(m_durationType),
 						m_min.has_value() ? std::get<S>(m_min.value()).ToString(m_durationType) : "",
-						m_max.has_value() ? std::get<S>(m_max.value()).ToString(m_durationType) : "",
-						_S(m_canBeEmpty)));
+						m_max.has_value() ? std::get<S>(m_max.value()).ToString(m_durationType) : "", m_canBeEmpty);
 				}
 			}
 			else if constexpr (std::is_same_v<T, TableData*>) {
 				if (reinterpret_cast<TableBase*>(arg)->Empty() && !m_canBeEmpty) {
 					m_error = "Parameter " + m_name + "(" + _S(id) + ") is empty";
 					valid = false;
-					LOG_INFO("Parameter is registered with error. " + m_error + ". Started value: "
-						+ reinterpret_cast<TableBase*>(arg)->ToString() + ", can be empty: " + _S(m_canBeEmpty));
+					LOG_INFO("Parameter is registered with error. {}. Started value: {}, can be empty: {}", m_error,
+						reinterpret_cast<TableBase*>(arg)->ToString(), m_canBeEmpty);
 				}
 				else {
-					LOG_INFO("Parameter " + m_name + "(" + _S(id) + ") is registered. Started value: "
-						+ reinterpret_cast<TableBase*>(arg)->ToString() + ", can be empty: " + _S(m_canBeEmpty));
+					LOG_INFO("Parameter {}({}) is registered. Started value: {}, can be empty: {}", m_name, id,
+						reinterpret_cast<TableBase*>(arg)->ToString(), m_canBeEmpty);
 				}
 			}
 			else {
@@ -303,7 +296,7 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 		[&id, &valid, this](auto&& arg) {
 			using T = std::decay_t<decltype(arg)>;
 			if (!std::holds_alternative<T*>(m_value)) {
-				LOG_ERROR("Update for parameter " + m_name + "(" + _S(id) + ") has incorrect type, update is skipped");
+				LOG_ERROR("Update for parameter {}({}) has incorrect type, update is skipped", m_name, id);
 				valid = m_error.empty();
 				return;
 			}
@@ -311,7 +304,7 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 			if constexpr (is_integer_type<T>) {
 				if (m_printFunc == nullptr) {
 					if (*std::get<T*>(m_value) == arg) {
-						LOG_DEBUG(std::format("Skip parameter {}({}) with the same value: {}", m_name, id, arg));
+						LOG_DEBUG("Skip parameter {}({}) with the same value: {}", m_name, id, arg);
 						valid = m_error.empty();
 						return;
 					}
@@ -320,22 +313,22 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 						m_error = std::format("Parameter {}({}) is less than min value: {} < {}", m_name, id, arg,
 							std::get<S>(m_min.value()));
 						valid = false;
-						LOG_WARNING("Parameter is updated with error. " + m_error);
+						LOG_WARNING("Parameter is updated with error. {}", m_error);
 					}
 					else if (m_max.has_value() && arg > std::get<S>(m_max.value())) {
 						m_error = std::format("Parameter {}({}) is greater than max value: {} > {}", m_name, id, arg,
 							std::get<S>(m_max.value()));
 						valid = false;
-						LOG_WARNING("Parameter is updated with error. " + m_error);
+						LOG_WARNING("Parameter is updated with error. {}", m_error);
 					}
 					else {
-						LOG_INFO(std::format("Parameter {}({}) is updated. Value: {}", m_name, id, arg));
+						LOG_INFO("Parameter {}({}) is updated. Value: {}", m_name, id, arg);
 						m_error.clear();
 					}
 				}
 				else {
 					if (*std::get<T*>(m_value) == arg) {
-						LOG_DEBUG(std::format("Skip parameter {}({}) with the same value: {}", m_name, id, arg));
+						LOG_DEBUG("Skip parameter {}({}) with the same value: {}", m_name, id, arg);
 						valid = m_error.empty();
 						return;
 					}
@@ -345,17 +338,17 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 							m_printFunc(static_cast<int>(arg)),
 							m_printFunc(static_cast<int>(std::get<S>(m_min.value()))));
 						valid = false;
-						LOG_WARNING("Parameter is updated with error. " + m_error);
+						LOG_WARNING("Parameter is updated with error. {}", m_error);
 					}
 					else if (m_max.has_value() && arg > std::get<S>(m_max.value())) {
 						m_error = std::format("Parameter {}({}) is greater than max value: {} > {}", m_name, id,
 							m_printFunc(static_cast<int>(arg)),
 							m_printFunc(static_cast<int>(std::get<S>(m_max.value()))));
 						valid = false;
-						LOG_WARNING("Parameter is updated with error. " + m_error);
+						LOG_WARNING("Parameter is updated with error. {}", m_error);
 					}
 					else {
-						LOG_INFO_NEW(
+						LOG_INFO(
 							"Parameter {}({}) is updated. Value: {}", m_name, id, m_printFunc(static_cast<int>(arg)));
 						m_error.clear();
 					}
@@ -365,7 +358,7 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 			else if constexpr (is_integer_type_optional<T>) {
 				if (m_printFunc == nullptr) {
 					if (*std::get<T*>(m_value) == arg) {
-						LOG_DEBUG(std::format("Skip parameter {}({}) with the same value: {}", m_name, id, _S(arg)));
+						LOG_DEBUG("Skip parameter {}({}) with the same value: {}", m_name, id, _S(arg));
 						valid = m_error.empty();
 						return;
 					}
@@ -393,14 +386,14 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 						m_error.clear();
 					}
 					else {
-						LOG_WARNING("Parameter is updated with error. " + m_error);
+						LOG_WARNING("Parameter is updated with error. {}", m_error);
 					}
 
 					return;
 				}
 
 				if (*std::get<T*>(m_value) == arg) {
-					LOG_DEBUG_NEW("Skip parameter {}({}) with the same value: {}", m_name, id,
+					LOG_DEBUG("Skip parameter {}({}) with the same value: {}", m_name, id,
 						arg.has_value() ? m_printFunc(static_cast<int>(arg.value())) : "");
 					valid = m_error.empty();
 					return;
@@ -427,17 +420,17 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 
 				*std::get<T*>(m_value) = arg;
 				if (valid) {
-					LOG_INFO_NEW("Parameter {}({}) is updated. Value: {}", m_name, id,
+					LOG_INFO("Parameter {}({}) is updated. Value: {}", m_name, id,
 						arg.has_value() ? m_printFunc(static_cast<int>(arg.value())) : "");
 					m_error.clear();
 				}
 				else {
-					LOG_WARNING("Parameter is updated with error. " + m_error);
+					LOG_WARNING("Parameter is updated with error. {}", m_error);
 				}
 			}
 			else if constexpr (is_float_type<T>) {
 				if (Helper::FloatEqual(*std::get<T*>(m_value), arg)) {
-					LOG_DEBUG(std::format("Skip parameter {}({}) with the same value: {}", m_name, id, _S(arg)));
+					LOG_DEBUG("Skip parameter {}({}) with the same value: {}", m_name, id, _S(arg));
 					valid = m_error.empty();
 					return;
 				}
@@ -446,13 +439,13 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 					m_error = std::format("Parameter {}({}) is less than min value: {} < {}", m_name, id, _S(arg),
 						_S(std::get<S>(m_min.value())));
 					valid = false;
-					LOG_WARNING("Parameter is updated with error. " + m_error);
+					LOG_WARNING("Parameter is updated with error. {}", m_error);
 				}
 				else if (m_max.has_value() && Helper::FloatGreater(arg, std::get<S>(m_max.value()))) {
 					m_error = std::format("Parameter {}({}) is greater than max value: {} > {}", m_name, id, _S(arg),
 						_S(std::get<S>(m_max.value())));
 					valid = false;
-					LOG_WARNING("Parameter is updated with error. " + m_error);
+					LOG_WARNING("Parameter is updated with error. {}", m_error);
 				}
 				else {
 					LOG_INFO(std::format("Parameter {}({}) is updated. Value: {}", m_name, id, _S(arg)));
@@ -504,12 +497,12 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 				}
 
 				*std::get<T*>(m_value) = arg;
-				LOG_INFO("Parameter " + m_name + "(" + _S(id) + ") is updated. Value: " + _S(arg));
+				LOG_INFO("Parameter {}({}) is updated. Value: {}", m_name, id, arg);
 				m_error.clear();
 			}
 			else if constexpr (std::is_same_v<T, std::string>) {
 				if (*std::get<T*>(m_value) == arg) {
-					LOG_DEBUG(std::format("Skip parameter {}({}) with the same value: {}", m_name, id, arg));
+					LOG_DEBUG("Skip parameter {}({}) with the same value: {}", m_name, id, arg);
 					valid = m_error.empty();
 					return;
 				}
@@ -520,7 +513,7 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 					LOG_WARNING("Parameter is updated with error. " + m_error);
 				}
 				else {
-					LOG_INFO("Parameter " + m_name + "(" + _S(id) + ") is updated. Value: " + arg);
+					LOG_INFO("Parameter {}({}) is updated. Value: {}", m_name, id, arg);
 					m_error.clear();
 				}
 				*std::get<T*>(m_value) = arg;
@@ -535,10 +528,10 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 				if (arg.Empty() && !m_canBeEmpty) {
 					m_error = "Parameter " + m_name + "(" + _S(id) + ") is empty";
 					valid = false;
-					LOG_WARNING("Parameter is updated with error. " + m_error);
+					LOG_WARNING("Parameter is updated with error. {}", m_error);
 				}
 				else {
-					LOG_INFO("Parameter " + m_name + "(" + _S(id) + ") is updated. Value: " + arg.ToString());
+					LOG_INFO("Parameter {}({}) is updated. Value: {}", m_name, id, arg.ToString());
 					m_error.clear();
 				}
 				*std::get<T*>(m_value) = arg;
@@ -575,7 +568,7 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 					m_error.clear();
 				}
 				else {
-					LOG_WARNING("Parameter is updated with error. " + m_error);
+					LOG_WARNING("Parameter is updated with error. {}", m_error);
 				}
 			}
 			else if constexpr (std::is_same_v<T, TableData>) {
@@ -584,12 +577,12 @@ bool Application::Parameter::Merge(const uint64_t id, const std::variant<standar
 				if (tableBase->Empty() && !m_canBeEmpty) {
 					m_error = "Parameter " + m_name + "(" + _S(id) + ") is empty";
 					valid = false;
-					LOG_INFO("Parameter is updated with error. " + m_error + ". Value: " + tableBase->ToString()
-						+ ", can be empty: " + _S(m_canBeEmpty));
+					LOG_INFO("Parameter is updated with error. {}. Value: {}, can be empty: {}", m_error,
+						tableBase->ToString(), m_canBeEmpty);
 				}
 				else {
-					LOG_INFO("Parameter " + m_name + "(" + _S(id) + ") is updated. Value: " + tableBase->ToString()
-						+ ", can be empty: " + _S(m_canBeEmpty));
+					LOG_INFO("Parameter {}({}) is updated. Value: {}, can be empty: {}", m_name, id,
+						tableBase->ToString(), m_canBeEmpty);
 				}
 			}
 			else {
@@ -615,7 +608,7 @@ Application::~Application() { HandlePauseRequest(); }
 
 void Application::Collect(const std::shared_ptr<Connection::Data>& connectionData, const Protocol::Standard::Data& data)
 {
-	LOG_PROTOCOL_NEW("Collect data from connection id: {}, {}", connectionData->GetConnectionId(), data.ToString());
+	LOG_PROTOCOL("Collect data from connection id: {}, {}", connectionData->GetConnectionId(), data.ToString());
 	switch (data.GetCipher()) {
 	case Protocol::Standard::CIPHER_ACTION_PAUSE:
 		HandlePauseRequest();
@@ -996,11 +989,11 @@ void Application::Collect(const std::shared_ptr<Connection::Data>& connectionDat
 	case Protocol::Standard::CIPHER_METADATA_RESPONSE: {
 		const auto it{ data.GetData().find(0) };
 		if (it == data.GetData().end()) {
-			LOG_ERROR_NEW("Metadata is empty, connection id: {}", connectionData->GetConnectionId());
+			LOG_ERROR("Metadata is empty, connection id: {}", connectionData->GetConnectionId());
 			return;
 		}
 		if (!std::holds_alternative<std::string>(it->second)) {
-			LOG_ERROR_NEW(
+			LOG_ERROR(
 				"Unexpected metadata type: {}, connection id: {}", data.ToString(), connectionData->GetConnectionId());
 			return;
 		}
@@ -1009,7 +1002,7 @@ void Application::Collect(const std::shared_ptr<Connection::Data>& connectionDat
 	}
 		return;
 	default:
-		LOG_ERROR_NEW("Unexpected data for collecting: {}, connection id: {}", data.ToString(),
+		LOG_ERROR("Unexpected data for collecting: {}, connection id: {}", data.ToString(),
 			connectionData->GetConnectionId());
 		return;
 	}
@@ -1029,35 +1022,35 @@ void Application::HandleDeleteRequest() { LOG_PROTOCOL("Action is skipped"); }
 
 void Application::HandleHello(const std::shared_ptr<Connection::Data>& connectionData)
 {
-	LOG_PROTOCOL_NEW("Action is skipped, connection id: {}", connectionData->GetConnectionId());
+	LOG_PROTOCOL("Action is skipped, connection id: {}", connectionData->GetConnectionId());
 }
 
 void Application::HandleMetadata(
 	const std::shared_ptr<Connection::Data>& connectionData, [[maybe_unused]] const std::string_view metadata)
 {
-	LOG_PROTOCOL_NEW("Action is skipped, connection id: {}", connectionData->GetConnectionId());
+	LOG_PROTOCOL("Action is skipped, connection id: {}", connectionData->GetConnectionId());
 }
 
 void Application::HandleParameters(const std::shared_ptr<Connection::Data>& connectionData,
 	[[maybe_unused]] const std::map<uint64_t, std::variant<standardTypes>>& parameters)
 {
-	LOG_PROTOCOL_NEW("Action is skipped, connection id: {}", connectionData->GetConnectionId());
+	LOG_PROTOCOL("Action is skipped, connection id: {}", connectionData->GetConnectionId());
 }
 
 void Application::HandleOutcomeDisconnect(const std::shared_ptr<Connection::Data>& connectionData)
 {
-	LOG_PROTOCOL_NEW("Connection id: {}", connectionData->GetConnectionId());
+	LOG_PROTOCOL("Connection id: {}", connectionData->GetConnectionId());
 	HandlePauseRequest();
 }
 
 void Application::HandleIncomeDisconnect(const std::shared_ptr<Connection::Data>& connectionData)
 {
-	LOG_PROTOCOL_NEW("Connection id: {}", connectionData->GetConnectionId());
+	LOG_PROTOCOL("Connection id: {}", connectionData->GetConnectionId());
 }
 
 void Application::HandleReconnect(const std::shared_ptr<Connection::Data>& connectionData)
 {
-	LOG_PROTOCOL_NEW("Connection id: {}", connectionData->GetConnectionId());
+	LOG_PROTOCOL("Connection id: {}", connectionData->GetConnectionId());
 	HandleRunRequest();
 }
 
@@ -1075,11 +1068,11 @@ void Application::RegisterParameter(const uint64_t id, Parameter&& parameter)
 			return;
 		}
 
-		LOG_ERROR("Parameter " + parameter.m_name + "(" + _S(id) + ") is not registered");
+		LOG_ERROR("Parameter {}({}) is not registered", parameter.m_name, id);
 		return;
 	}
 
-	LOG_WARNING("Parameter " + parameter.m_name + "(" + _S(id) + ") already exists, registration is skipped");
+	LOG_WARNING("Parameter {}({}) already exists, registration is skipped", parameter.m_name, id);
 }
 
 void Application::RegisterConstParameter(const uint64_t id, ConstParameter&& parameter)
@@ -1091,37 +1084,37 @@ void Application::RegisterConstParameter(const uint64_t id, ConstParameter&& par
 					using T = std::decay_t<decltype(arg)>;
 					if constexpr (is_integer_type_const_ptr<T>) {
 						if (result.first->second.m_printFunc == nullptr) {
-							LOG_INFO(std::format("Const parameter {}({}) is registered. Value: {}",
-								result.first->second.m_name, id, _S(arg)));
+							LOG_INFO("Const parameter {}({}) is registered. Value: {}", result.first->second.m_name, id,
+								*arg);
 							return;
 						}
 
-						LOG_INFO_NEW("Const parameter {}({}) is registered. Value: {}", result.first->second.m_name, id,
+						LOG_INFO("Const parameter {}({}) is registered. Value: {}", result.first->second.m_name, id,
 							result.first->second.m_printFunc(static_cast<int>(*arg)));
 					}
 					else if constexpr (std::is_same_v<T, const bool*>) {
-						LOG_INFO(std::format("Const parameter {}({}) is registered. Value: {}",
-							result.first->second.m_name, id, _S(arg)));
+						LOG_INFO(
+							"Const parameter {}({}) is registered. Value: {}", result.first->second.m_name, id, *arg);
 					}
 					else if constexpr (is_float_type_const_ptr<T>) {
-						LOG_INFO(std::format("Const parameter {}({}) is registered. Value: {}",
-							result.first->second.m_name, id, _S(arg)));
+						LOG_INFO(
+							"Const parameter {}({}) is registered. Value: {}", result.first->second.m_name, id, *arg);
 					}
 					else if constexpr (std::is_same_v<T, const std::string*>) {
-						LOG_INFO("Const parameter " + result.first->second.m_name + "(" + _S(id)
-							+ ") is registered. Value: " + *arg);
+						LOG_INFO(
+							"Const parameter {}({}) is registered. Value: {}", result.first->second.m_name, id, *arg);
 					}
 					else if constexpr (std::is_same_v<T, const Timer*>) {
-						LOG_INFO("Const parameter " + result.first->second.m_name + "(" + _S(id)
-							+ ") is registered. Value: " + arg->ToString());
+						LOG_INFO("Const parameter {}({}) is registered. Value: {}", result.first->second.m_name, id,
+							arg->ToString());
 					}
 					else if constexpr (std::is_same_v<T, const Timer::Duration*>) {
-						LOG_INFO("Const parameter " + result.first->second.m_name + "(" + _S(id)
-							+ ") is registered. Value: " + arg->ToString(result.first->second.m_durationType));
+						LOG_INFO("Const parameter {}({}) is registered. Value: {}", result.first->second.m_name, id,
+							arg->ToString(result.first->second.m_durationType));
 					}
 					else if constexpr (std::is_same_v<T, const TableData*>) {
-						LOG_INFO("Const parameter " + result.first->second.m_name + "(" + _S(id)
-							+ ") is registered. Value: " + reinterpret_cast<const TableBase*>(arg)->ToString());
+						LOG_INFO("Const parameter {}({}) is registered. Value: {}", result.first->second.m_name, id,
+							reinterpret_cast<const TableBase*>(arg)->ToString());
 					}
 					else {
 						static_assert(sizeof(T) + 1 == 0, "Unsupported type for const parameter");
@@ -1131,11 +1124,11 @@ void Application::RegisterConstParameter(const uint64_t id, ConstParameter&& par
 			return;
 		}
 
-		LOG_ERROR("Const parameter " + parameter.m_name + "(" + _S(id) + ") is not registered");
+		LOG_ERROR("Const parameter {}({}) is not registered", parameter.m_name, id);
 		return;
 	}
 
-	LOG_WARNING("Const parameter " + parameter.m_name + "(" + _S(id) + ") already exists, registration is skipped");
+	LOG_WARNING("Const parameter {}({}) already exists, registration is skipped", parameter.m_name, id);
 }
 
 void Application::MergeParameters(const std::map<uint64_t, std::variant<standardTypes>>& parametersUpdate)
@@ -1157,7 +1150,7 @@ void Application::MergeParameter(const uint64_t id, const std::variant<standardT
 		return;
 	}
 
-	LOG_WARNING("Parameter with id " + _S(id) + " is not found or it is const, merging is skipped");
+	LOG_WARNING("Parameter with id {} is not found or it is const, merging is skipped", id);
 }
 
 void Application::SetCustomError(const uint64_t id, const std::string& error)
@@ -1171,11 +1164,11 @@ void Application::SetCustomError(const uint64_t id, const std::string& error)
 			it->second.m_error += ". Custom error: " + error;
 		}
 
-		LOG_WARNING("Parameter " + it->second.m_name + "(" + _S(id) + ") is set custom error: " + error);
+		LOG_WARNING("Parameter {}({}) is set custom error: {}", it->second.m_name, id, error);
 		return;
 	}
 
-	LOG_WARNING("Parameter with id " + _S(id) + " is not found, set custom error is skipped");
+	LOG_WARNING("Parameter with id {} is not found, set custom error is skipped", id);
 }
 
 const std::map<uint64_t, Application::Parameter>& Application::GetParameters() const noexcept { return m_parameters; }
@@ -1302,7 +1295,7 @@ std::string_view Application::EnumToString(const State state)
 	case State::Max:
 		return "Max";
 	default:
-		LOG_ERROR("Unknown application state enum: " + _S(U(state)));
+		LOG_ERROR("Unknown application state enum: {}", U(state));
 		return "Unknown";
 	}
 }

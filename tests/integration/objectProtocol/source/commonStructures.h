@@ -21,7 +21,7 @@
 #ifndef MSAPI_INTEGRATION_TEST_COMMON_STRUCTURES_H
 #define MSAPI_INTEGRATION_TEST_COMMON_STRUCTURES_H
 
-#include "../../../../library/source/help/log.h"
+#include "../../../../library/source/help/log.inl"
 
 struct FilterStructure {
 	size_t figi;

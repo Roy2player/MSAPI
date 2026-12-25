@@ -30,7 +30,7 @@
 #ifndef MSAPI_PROTOCOL_STANDARD_H
 #define MSAPI_PROTOCOL_STANDARD_H
 
-#include "../help/log.h"
+#include "../help/log.inl"
 #include "../help/standardType.inl"
 #include "../help/table.h"
 #include "../server/connection.inl"
@@ -119,7 +119,7 @@ public:
 	{
 		using S = std::remove_cv_t<std::remove_reference_t<T>>;
 		if (m_data.find(key) != m_data.end()) {
-			LOG_WARNING("Setting of data has been interrupted, data with key " + _S(key) + " already exist");
+			LOG_WARNING("Setting of data has been interrupted, data with key {} already exist", key);
 			return;
 		}
 

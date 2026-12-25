@@ -29,6 +29,8 @@ Parts must follow the order below, separated by an empty line:
 8. Specializations of standard templates (e.g. `std::formatter`, `std::hash`) for the module types, outside of the MSAPI namespace.
 9. Include guard closing, `#endif // GUARD_NAME`, which must be the last line of the file.
 
+Files with circular dependencies may defer an `#include` until after the definitions needed by the included file and before the declarations that depend on it. For example, [log.inl](../library/source/help/log.inl).
+
 Each separator must be a block comment with a line of 81 dashes before and after the title.
 
 ```cpp

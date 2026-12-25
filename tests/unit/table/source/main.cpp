@@ -25,12 +25,10 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[])
 	path.resize(512);
 	MSAPI::Helper::GetExecutableDir(path);
 	if (path.empty()) [[unlikely]] {
-		std::cerr << "Cannot get executable path" << std::endl;
+		std::cerr << "Failed to get executable directory." << std::endl;
 		return 1;
 	}
-	path += "../";
-	MSAPI::logger.SetParentPath(path);
-	path += "logs/";
+	path += "../logs/";
 
 	// Clear old files
 	std::vector<std::string> files;
@@ -40,11 +38,26 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[])
 		}
 	}
 
-	MSAPI::logger.SetLevelSave(MSAPI::Log::Level::INFO);
-	MSAPI::logger.SetName("UTTable");
-	MSAPI::logger.SetToFile(true);
-	MSAPI::logger.SetToConsole(false);
-	MSAPI::logger.Start();
+	if (!MSAPI::Log::logger.SetLevel(MSAPI::Log::Level::Info)) [[unlikely]] {
+		std::cerr << "Failed to set log level." << std::endl;
+		return 1;
+	}
+	if (!MSAPI::Log::logger.SetToFile(true)) [[unlikely]] {
+		std::cerr << "Failed to set log to file." << std::endl;
+		return 1;
+	}
+	if (!MSAPI::Log::logger.SetToConsole(false)) [[unlikely]] {
+		std::cerr << "Failed to set log to console." << std::endl;
+		return 1;
+	}
+	if (!MSAPI::Log::logger.SetDoSeparateDays(true)) [[unlikely]] {
+		std::cerr << "Failed to set separate days." << std::endl;
+		return 1;
+	}
+	if (!MSAPI::Log::logger.Start("UTTable", path)) [[unlikely]] {
+		std::cerr << "Failed to start logger." << std::endl;
+		return 1;
+	}
 
 	return static_cast<int32_t>(!MSAPI::Test::Unit::Table());
 }

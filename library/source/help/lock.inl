@@ -19,7 +19,9 @@
 #ifndef MSAPI_LOCK_INL
 #define MSAPI_LOCK_INL
 
-#include "log.h"
+#include "macros.inl"
+#include <atomic>
+#include <string>
 #include <sys/socket.h>
 
 namespace MSAPI {
@@ -512,6 +514,16 @@ public:
 Definitions
 ---------------------------------------------------------------------------------*/
 
+} // namespace Lock
+
+} // namespace MSAPI
+
+#include "log.inl"
+
+namespace MSAPI {
+
+namespace Lock {
+
 /*---------------------------------------------------------------------------------
 NamedMutex
 ---------------------------------------------------------------------------------*/
@@ -540,29 +552,28 @@ FORCE_INLINE [[nodiscard]] bool MutexInit(NamedMutex<T>& namedMutex, const S mut
 	if (ret != 0) {
 		switch (ret) {
 		case EAGAIN:
-			LOG_ERROR_NEW("Mutex name \"{}\": The system lacked the necessary resources (other than memory) to "
-						  "initialize another mutex, error EAGAIN",
+			LOG_ERROR("Mutex name \"{}\": The system lacked the necessary resources (other than memory) to initialize "
+					  "another mutex, error EAGAIN",
 				namedMutex.name);
 			return false;
 		case ENOMEM:
-			LOG_ERROR_NEW(
+			LOG_ERROR(
 				"Mutex name \"{}\": Insufficient memory exists to initialize the mutex, error ENOMEM", namedMutex.name);
 			return false;
 		case EPERM:
-			LOG_ERROR_NEW(
-				"Mutex name \"{}\": The caller does not have the privilege to perform the operation, error EPERM",
+			LOG_ERROR("Mutex name \"{}\": The caller does not have the privilege to perform the operation, error EPERM",
 				namedMutex.name);
 			return false;
 		case EBUSY:
-			LOG_ERROR_NEW("Mutex name \"{}\": The implementation has detected an attempt to reinitialize the object "
-						  "referenced by mutex, a previously initialized, but not yet destroyed, mutex, error EBUSY",
+			LOG_ERROR("Mutex name \"{}\": The implementation has detected an attempt to reinitialize the object "
+					  "referenced by mutex, a previously initialized, but not yet destroyed, mutex, error EBUSY",
 				namedMutex.name);
 			return false;
 		case EINVAL:
-			LOG_ERROR_NEW("Mutex name \"{}\": The value specified by attr is invalid, error EINVAL", namedMutex.name);
+			LOG_ERROR("Mutex name \"{}\": The value specified by attr is invalid, error EINVAL", namedMutex.name);
 			return false;
 		default:
-			LOG_ERROR_NEW("Mutex name \"{}\": Unknown error №{}", namedMutex.name, ret);
+			LOG_ERROR("Mutex name \"{}\": Unknown error №{}", namedMutex.name, ret);
 			return false;
 		}
 	}
@@ -586,16 +597,16 @@ template <typename T> FORCE_INLINE [[nodiscard]] bool MutexDestroy(NamedMutex<T>
 	if (ret != 0) {
 		switch (ret) {
 		case EBUSY:
-			LOG_ERROR_NEW("Mutex name \"{}\": The implementation has detected an attempt to destroy the object "
-						  "referenced by mutex while it is locked or referenced (for example, while being used in a "
-						  "pthread_cond_timedwait() or pthread_cond_wait()) by another thread, error EBUSY",
+			LOG_ERROR("Mutex name \"{}\": The implementation has detected an attempt to destroy the object referenced "
+					  "by mutex while it is locked or referenced (for example, while being used in a "
+					  "pthread_cond_timedwait() or pthread_cond_wait()) by another thread, error EBUSY",
 				namedMutex.name);
 			return false;
 		case EINVAL:
-			LOG_ERROR_NEW("Mutex name \"{}\": The value specified by mutex is invalid, error EINVAL", namedMutex.name);
+			LOG_ERROR("Mutex name \"{}\": The value specified by mutex is invalid, error EINVAL", namedMutex.name);
 			return false;
 		default:
-			LOG_ERROR_NEW("Mutex name \"{}\": Unknown error №{}", namedMutex.name, ret);
+			LOG_ERROR("Mutex name \"{}\": Unknown error №{}", namedMutex.name, ret);
 			return false;
 		}
 	}
@@ -608,23 +619,23 @@ FORCE_INLINE [[nodiscard]] bool MutexLock(NamedMutex<pthread_mutex_t>& namedMute
 	if (const auto ret{ pthread_mutex_lock(&namedMutex.mutex) }; ret != 0) {
 		switch (ret) {
 		case EINVAL:
-			LOG_ERROR_NEW("Mutex name \"{}\": The mutex was created with the protocol attribute having the value "
-						  "PTHREAD_PRIO_PROTECT and the calling thread's priority is higher than the mutex's current "
-						  "priority ceiling, error EINVAL",
+			LOG_ERROR("Mutex name \"{}\": The mutex was created with the protocol attribute having the value "
+					  "PTHREAD_PRIO_PROTECT and the calling thread's priority is higher than the mutex's current "
+					  "priority ceiling, error EINVAL",
 				namedMutex.name);
 			return false;
 		case EAGAIN:
-			LOG_ERROR_NEW("Mutex name \"{}\": The mutex could not be locked, because the maximum number of recursive "
-						  "locks for mutex has been exceeded, error EAGAIN",
+			LOG_ERROR("Mutex name \"{}\": The mutex could not be locked, because the maximum number of recursive locks "
+					  "for mutex has been exceeded, error EAGAIN",
 				namedMutex.name);
 			return false;
 		case EDEADLK:
-			LOG_ERROR_NEW(
+			LOG_ERROR(
 				"Mutex name \"{}\": A deadlock condition was detected or the value of mutex is invalid, error EDEADLK",
 				namedMutex.name);
 			return false;
 		default:
-			LOG_ERROR_NEW("Mutex name \"{}\": Unknown error №{}", namedMutex.name, ret);
+			LOG_ERROR("Mutex name \"{}\": Unknown error №{}", namedMutex.name, ret);
 			return false;
 		}
 	}
@@ -656,31 +667,31 @@ template <bool Wr, bool Try> FORCE_INLINE [[nodiscard]] bool MutexRWLock(NamedMu
 		switch (ret) {
 		case EBUSY: // trywrlock and tryrdlock
 			if constexpr (Wr) {
-				LOG_DEBUG_NEW("Mutex name \"{}\": The write lock could not be locked because a reader or a writer "
-							  "holds the lock, error EBUSY",
+				LOG_DEBUG("Mutex name \"{}\": The write lock could not be locked because a reader or a writer holds "
+						  "the lock, error EBUSY",
 					namedMutex.name);
 			}
 			else {
-				LOG_DEBUG_NEW("Mutex name \"{}\": The read lock could not be locked because a writer holds the lock, "
-							  "error EBUSY",
+				LOG_DEBUG(
+					"Mutex name \"{}\": The read lock could not be locked because a writer holds the lock, error EBUSY",
 					namedMutex.name);
 			}
 			return false;
 		case EINVAL: // rdlock, tryrdlock, wrlock and trywrlock
-			LOG_ERROR_NEW("Mutex name \"{}\": The value specified by mutex is invalid, error EINVAL", namedMutex.name);
+			LOG_ERROR("Mutex name \"{}\": The value specified by mutex is invalid, error EINVAL", namedMutex.name);
 			return false;
 		case EAGAIN: // rdlock and tryrdlock
-			LOG_ERROR_NEW("Mutex name \"{}\": The mutex could not be locked, because the maximum number of recursive "
-						  "locks for mutex has been exceeded, error EAGAIN",
+			LOG_ERROR("Mutex name \"{}\": The mutex could not be locked, because the maximum number of recursive locks "
+					  "for mutex has been exceeded, error EAGAIN",
 				namedMutex.name);
 			return false;
 		case EDEADLK: // rdlock, wrlock and trywrlock
-			LOG_ERROR_NEW(
+			LOG_ERROR(
 				"Mutex name \"{}\": A deadlock condition was detected or the value of mutex is invalid, error EDEADLK",
 				namedMutex.name);
 			return false;
 		default:
-			LOG_ERROR_NEW("Mutex name \"{}\": Unknown error №{}", namedMutex.name, ret);
+			LOG_ERROR("Mutex name \"{}\": Unknown error №{}", namedMutex.name, ret);
 			return false;
 		}
 	}
@@ -704,18 +715,18 @@ template <typename T> FORCE_INLINE [[nodiscard]] bool MutexUnlock(NamedMutex<T>&
 	if (ret != 0) {
 		switch (ret) {
 		case EPERM:
-			LOG_ERROR_NEW("Mutex name \"{}\": The current thread does not own the mutex, error EPERM", namedMutex.name);
+			LOG_ERROR("Mutex name \"{}\": The current thread does not own the mutex, error EPERM", namedMutex.name);
 			return false;
 		case EAGAIN: // Only for pthread_mutex_t
-			LOG_ERROR_NEW("Mutex name \"{}\": The mutex could not be unlocked, because the maximum number of recursive "
-						  "locks for mutex has been exceeded, error EAGAIN",
+			LOG_ERROR("Mutex name \"{}\": The mutex could not be unlocked, because the maximum number of recursive "
+					  "locks for mutex has been exceeded, error EAGAIN",
 				namedMutex.name);
 			return false;
 		case EINVAL:
-			LOG_ERROR_NEW("Mutex name \"{}\": The value specified by mutex is invalid, error EINVAL", namedMutex.name);
+			LOG_ERROR("Mutex name \"{}\": The value specified by mutex is invalid, error EINVAL", namedMutex.name);
 			return false;
 		default:
-			LOG_ERROR_NEW("Mutex name \"{}\": Unknown error №{}", namedMutex.name, ret);
+			LOG_ERROR("Mutex name \"{}\": Unknown error №{}", namedMutex.name, ret);
 			return false;
 		}
 	}

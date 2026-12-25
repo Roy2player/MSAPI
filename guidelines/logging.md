@@ -17,17 +17,17 @@ The WARNING and ERROR rules also apply to failures within protocol implementatio
 - Logging should provide context and explanations for the events being logged, serving as commentary for the code.
 - Messages should be clear and concise, describing the event or state being logged.
 - Floating-point variables should use these precision parameters: `{:.9f}` for float, `{:.17f}` for double, and `{:.17Lf}` for long double.
-- All logging must use LOG_*LEVEL*_NEW, where *LEVEL* is one of PROTOCOL, DEBUG, INFO, WARNING, or ERROR.
+- Log records must use the `LOG_*` macro for the corresponding level.
 - Value lists must use `key: value` format, with commas separating multiple pairs. Example:
 
 ```cpp
-LOG_DEBUG_NEW("Connection established, id: {}, ip: \"{}\", port: {}", connectionId, ipStr, port);
+LOG_DEBUG("Connection established, id: {}, ip: \"{}\", port: {}", connectionId, ipStr, port);
 ```
 
 - Values embedded in prose must use `key description value` format. Example:
 
 ```cpp
-LOG_DEBUG_NEW("Max connections per IP is already set to {}, no change needed", value);
+LOG_DEBUG("Max connections per IP is already set to {}, no change needed", value);
 ```
 
 - String values must be wrapped in `""`.
@@ -35,8 +35,35 @@ LOG_DEBUG_NEW("Max connections per IP is already set to {}, no change needed", v
 Example:
 
 ```cpp
-LOG_DEBUG_NEW("Access is not granted for connection: {}, error: \"{}\"", connectionId, errorMessage);
+LOG_DEBUG("Access is not granted for connection: {}, error: \"{}\"", connectionId, errorMessage);
 ```
 
 - A failed POSIX operation must be logged with the relevant `errno` value and description.
 - Logging or expensive message construction should be avoided in hot loops or while holding locks unless an existing runtime guard makes the cost acceptable.
+
+## Console output
+
+For direct console output the `MSAPI::Log::logger.WriteToConsole()` must be used to prevent interleaved output from concurrent writers.
+
+```cpp
+MSAPI::Log::logger.WriteToConsole(std::format("Elapsed wall time: {} ns", nanoseconds));
+```
+
+## Lazy message construction
+
+- The `LOG_*` macros check the log level before evaluating their arguments. Expressions used only for logging should appear directly in the macro arguments when possible.
+- When message preparation spans multiple statements, the caller must guard the preparation and the matching `LOG_*` call with `MSAPI::Log::IsLevelEnabled()` at the same level.
+
+```cpp
+if (MSAPI::Log::IsLevelEnabled(MSAPI::Log::Level::Protocol)) {
+    std::string ids;
+    for (const auto& key : removedStreams) {
+        if (!ids.empty()) {
+            ids += ", ";
+        }
+        std::format_to(std::back_inserter(ids), "{}", key.GetStreamId());
+    }
+
+    LOG_PROTOCOL("Removed stream ids: \"{}\"", ids);
+}
+```

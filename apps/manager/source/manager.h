@@ -631,13 +631,13 @@ private:
 
 			const auto* metadataItem{ mutableParameters->GetValueType<MSAPI::Json>(keyStr) };
 			if (metadataItem == nullptr) {
-				LOG_DEBUG_NEW("Metadata item for {} is not found or it is const, app with port: {}", keyStr, *port);
+				LOG_DEBUG("Metadata item for {} is not found or it is const, app with port: {}", keyStr, *port);
 				continue;
 			}
 
 			const auto* parameterType{ metadataItem->GetValueType<std::string>("type") };
 			if (parameterType == nullptr) {
-				LOG_ERROR_NEW("Metadata item for {} has incorrect type, app with port: {}", keyStr, *port);
+				LOG_ERROR("Metadata item for {} has incorrect type, app with port: {}", keyStr, *port);
 				continue;
 			}
 
@@ -650,7 +650,7 @@ private:
 	}
 
 #define TMP_MANAGER_CONTINUE_WITH_ERROR                                                                                \
-	LOG_ERROR_NEW("Update for parameter {} is not a valid type, parameter type: {}, app with port: {}", keyStr,        \
+	LOG_ERROR("Update for parameter {} is not a valid type, parameter type: {}, app with port: {}", keyStr,            \
 		*parameterType, *port);                                                                                        \
 	continue;
 
@@ -720,7 +720,7 @@ private:
 						const MSAPI::Lock::AtomicRW::Guard<MSAPI::Lock::READ> _{ m_tableIdToColumnsLock };
 						const auto it{ m_tableIdToColumns.find(key) };
 						if (it == m_tableIdToColumns.end()) [[unlikely]] {
-							LOG_ERROR_NEW("Columns for table with id: {} are not found, app with port: {}", key, *port);
+							LOG_ERROR("Columns for table with id: {} are not found, app with port: {}", key, *port);
 							continue;
 						}
 
@@ -829,7 +829,7 @@ private:
 				TMP_MANAGER_TRY_SET_DATA_PARAMETER_OPTIONAL(uint64_t, uint64_t);
 				TMP_MANAGER_CONTINUE_WITH_ERROR;
 			}
-			LOG_ERROR_NEW(
+			LOG_ERROR(
 				"Broken metadata, unknown or unsupported type of parameter \"{}\" in metadata for app with port: {}",
 				*parameterType, *port);
 		}

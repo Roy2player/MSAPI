@@ -62,7 +62,7 @@ public:
 	{
 		const auto connectionData{ GetConnectionData(m_lastConnectionId) };
 		if (connectionData == nullptr) {
-			LOG_ERROR_NEW("No connection data for connection id: {}", m_lastConnectionId);
+			LOG_ERROR("No connection data for connection id: {}", m_lastConnectionId);
 			return;
 		}
 
@@ -88,14 +88,13 @@ private:
 					  reinterpret_cast<const MSAPI::Protocol::Object::Filter<FilterStructure>*>(filter)->GetObjects()) {
 
 					  if (instrument.figi == filter.figi) {
-						  LOG_PROTOCOL(
-							  "Object figi: " + _S(instrument.figi) + " match with filter figi: " + _S(filter.figi));
+						  LOG_PROTOCOL("Object figi: {} match with filter figi: {}", instrument.figi, filter.figi);
 						  return true;
 					  }
 				  }
 			  }
 			  else {
-				  LOG_ERROR("Unknown filter's object hash: " + _S(filter->GetFilterObjectHash()));
+				  LOG_ERROR("Unknown filter's object hash: {}", filter->GetFilterObjectHash());
 			  }
 			  return false;
 		  };
@@ -107,13 +106,13 @@ private:
 					reinterpret_cast<const MSAPI::Protocol::Object::Filter<FilterStructure>*>(filter)->GetObjects()) {
 
 					if (order.figi == filter.figi) {
-						LOG_PROTOCOL("Object figi: " + _S(order.figi) + " match with filter figi: " + _S(filter.figi));
+						LOG_PROTOCOL("Object figi: {} match with filter figi: {}", order.figi, filter.figi);
 						return true;
 					}
 				}
 			}
 			else {
-				LOG_ERROR("Unknown filter's object hash: " + _S(filter->GetFilterObjectHash()));
+				LOG_ERROR("Unknown filter's object hash: {}", filter->GetFilterObjectHash());
 			}
 			return false;
 		};

@@ -1,0 +1,2187 @@
+/**************************
+ * @file        log.inl
+ * @date        2023-09-24
+ * @author      msapi.info@mail.ru
+ * @copyright   © 2021–2026 Maksim Andreevich Leonov
+ *
+ * This file is part of MSAPI.
+ * License: see LICENSE.md
+ * Contributor terms: see CONTRIBUTING.md
+ *
+ * This software is licensed under the Polyform Noncommercial License 1.0.0.
+ * You may use, copy, modify, and distribute it for noncommercial purposes only.
+ *
+ * For commercial use, please contact: msapi.info@mail.ru
+ *
+ * Required Notice: MSAPI, copyright © 2021–2026 Maksim Andreevich Leonov, msapi.info@mail.ru
+ */
+
+#ifndef MSAPI_LOG_INL
+#define MSAPI_LOG_INL
+
+#include "macros.inl"
+#include "meta.inl"
+#include <array>
+#include <cstring>
+#include <format>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <optional>
+#include <sstream>
+#include <string.h>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <type_traits>
+
+namespace MSAPI {
+
+namespace Log {
+
+/*---------------------------------------------------------------------------------
+Declarations
+---------------------------------------------------------------------------------*/
+
+/**************************
+ * @locking Is not required.
+ *
+ * @return Description of the active exception as a string view.
+ *
+ * @todo Add tests coverage.
+ */
+FORCE_INLINE [[nodiscard]] std::string_view CatchAnyException() noexcept;
+
+enum class Level : int8_t { Undefined, Error, Warning, Info, Debug, Protocol, Max };
+
+/**************************
+ * @param value The log level enum value.
+ *
+ * @locking Is not required.
+ *
+ * @return The string representation of the log level.
+ *
+ * @todo Add tests coverage.
+ */
+[[nodiscard]] constexpr std::string_view EnumToString(Level value) noexcept;
+
+/**************************
+ * @param value The log level enum value.
+ *
+ * @locking Is not required.
+ *
+ * @return The string representation of the log level for logging purposes.
+ *
+ * @todo Add tests coverage.
+ */
+[[nodiscard]] constexpr std::string_view EnumToLogString(Level value) noexcept;
+
+/**************************
+ * @brief Wrapper under similar Logger::Write call with TO_BUFFER destination.
+ *
+ * @tparam Ts The types of the arguments for the log message pattern.
+ *
+ * @param level The log level of the message.
+ * @param place The call site in Function(Line) format.
+ * @param pattern The format string pattern for the log message.
+ * @param args The arguments for the format string pattern.
+ *
+ * @locking Locks in Logger::Write call.
+ *
+ * @todo Add tests coverage.
+ */
+template <typename... Ts>
+	requires(sizeof...(Ts) > 0)
+FORCE_INLINE void WriteLog(
+	const Level level, const std::string_view place, const std::format_string<Ts...>& pattern, Ts&&... args) noexcept;
+
+/**************************
+ * @brief Wrapper under similar Logger::Write call with TO_BUFFER destination.
+ *
+ * @param level The log level of the message.
+ * @param place The call site in Function(Line) format.
+ * @param arg The log message content.
+ *
+ * @locking Locks in Logger::Write call.
+ *
+ * @todo Add tests coverage.
+ */
+FORCE_INLINE void WriteLog(const Level level, const std::string_view place, const std::string_view message) noexcept;
+
+/**************************
+ * @brief Checks the global logger's current level before preparing a message.
+ *
+ * @note LOG_* macros check the level before evaluating their arguments. When preparation takes multiple
+ * statements, guard those statements and the matching LOG_* call with IsLevelEnabled().
+ *
+ * @param level The message level.
+ *
+ * @locking Is not required.
+ *
+ * @return True if the global logger enables this level, regardless of whether the reader is running.
+ *
+ * @todo Add tests coverage.
+ */
+FORCE_INLINE [[nodiscard]] bool IsLevelEnabled(Level level) noexcept;
+
+#define MSAPI_LOG_IF_ENABLED(level, ...)                                                                               \
+	do {                                                                                                               \
+		if (::MSAPI::Log::IsLevelEnabled(::MSAPI::Log::Level::level)) {                                                \
+			::MSAPI::Log::WriteLog(::MSAPI::Log::Level::level, LOG_PLACE, __VA_ARGS__);                                \
+		}                                                                                                              \
+	} while (false)
+
+#define LOG_ERROR(...) MSAPI_LOG_IF_ENABLED(Error, __VA_ARGS__)
+#define LOG_WARNING(...) MSAPI_LOG_IF_ENABLED(Warning, __VA_ARGS__)
+#define LOG_INFO(...) MSAPI_LOG_IF_ENABLED(Info, __VA_ARGS__)
+#define LOG_DEBUG(...) MSAPI_LOG_IF_ENABLED(Debug, __VA_ARGS__)
+#define LOG_PROTOCOL(...) MSAPI_LOG_IF_ENABLED(Protocol, __VA_ARGS__)
+
+} // namespace Log
+
+} // namespace MSAPI
+
+#include "io.inl"
+#include "lock.inl"
+
+namespace MSAPI {
+
+namespace Log {
+
+constexpr std::string_view EXCEPTION_BEGINNING{ "# LOGGER EXCEPTION ERROR : " };
+
+inline constexpr bool SYNCED{ true };
+inline constexpr bool UNSYNCED{};
+
+/**************************
+ * @brief Circular container that provides continuous storage with accessor abstraction.
+ *
+ * @tparam T Type of elements stored in the container.
+ * @tparam Size Number of elements in the container.
+ *
+ * @concurrency Yes.
+ */
+template <typename T, uint64_t Size>
+	requires(Size > 0)
+class CircleContainer {
+public:
+	/**************************
+	 * @brief Dynamic pointer inside circle container.
+	 *
+	 * @concurrency Yes.
+	 *
+	 * @todo Handle counter wraparound. A writer can wait forever if its ticket wraps to zero while the slot's
+	 * read counter still holds a larger value.
+	 */
+	class Accessor {
+	private:
+		std::array<T, Size>& m_elements;
+		std::atomic<uint64_t> m_counter{};
+
+	public:
+		/**************************
+		 * @brief Constructs an accessor for the given container.
+		 *
+		 * @param container The container instance to access.
+		 *
+		 * @locking Is not required.
+		 *
+		 * @todo Add tests coverage.
+		 */
+		FORCE_INLINE explicit Accessor(CircleContainer<T, Size>& container) noexcept
+			// Friendship access.
+			: m_elements{ container.m_elements }
+		{
+		}
+
+		Accessor(const Accessor&) = delete;
+		Accessor(Accessor&&) = delete;
+		Accessor& operator=(const Accessor&) = delete;
+		Accessor& operator=(Accessor&&) = delete;
+
+		/**************************
+		 * @locking External synchronization is required to ensure consistent access to the elements.
+		 *
+		 * @return Container of elements.
+		 *
+		 * @todo Add tests coverage.
+		 */
+		FORCE_INLINE [[nodiscard]] std::array<T, Size>& GetElements() const noexcept { return m_elements; }
+
+		/**************************
+		 * @locking Is not required.
+		 *
+		 * @return The number of positions reserved through this accessor.
+		 *
+		 * @todo Add tests coverage.
+		 */
+		FORCE_INLINE [[nodiscard]] uint64_t GetCounter() const noexcept
+		{
+			return m_counter.load(std::memory_order_relaxed);
+		}
+
+		/**************************
+		 * @brief Reserves the next position without returning a ticket.
+		 *
+		 * @tparam Synced Reservation mode, SYNCED or UNSYNCED.
+		 *
+		 * @locking Same as GetCurrent<Synced>(ticket).
+		 *
+		 * @return The element at the reserved position.
+		 *
+		 * @todo Add tests coverage.
+		 */
+		template <bool Synced> FORCE_INLINE [[nodiscard]] T& GetCurrent() noexcept
+		{
+			uint64_t ticket{};
+			return GetCurrent<Synced>(ticket);
+		}
+
+		/**************************
+		 * @brief Reserves the next position and returns its ticket.
+		 *
+		 * @tparam Synced Whether to reserve the position atomically.
+		 *
+		 * @param ticket Receives the number of earlier reservations for this element.
+		 *
+		 * @locking SYNCED supports concurrent reservations. UNSYNCED requires external synchronization with
+		 * all other reservations on this accessor.
+		 *
+		 * @return The element at the reserved position.
+		 *
+		 * @todo Add tests coverage.
+		 */
+		template <bool Synced> FORCE_INLINE [[nodiscard]] T& GetCurrent(uint64_t& ticket) noexcept
+		{
+			uint64_t position{};
+			if constexpr (Synced) {
+				position = m_counter.fetch_add(1, std::memory_order_relaxed);
+			}
+			else {
+				position = m_counter.load(std::memory_order_relaxed);
+				m_counter.store(position + 1, std::memory_order_relaxed);
+			}
+
+			ticket = position / Size;
+			return m_elements[position % Size];
+		}
+	};
+
+private:
+	std::array<T, Size> m_elements;
+
+	// Access to the elements.
+	friend class Accessor;
+};
+
+const inline thread_local auto T_PTHREAD_ID{ gettid() };
+
+// The writer keeps the prefix here while the reader reuses earlier slots of a split message.
+template <uint64_t Size> inline thread_local char T_THREAD_BUFFER[Size];
+
+#ifndef MSAPI_LOGGER_DIAGNOSTIC
+#define MSAPI_LOGGER_DIAGNOSTIC 0
+#endif
+
+/**************************
+ * @brief Counts buffer operations that wait and tracks their total wait time.
+ *
+ * @concurrency Yes.
+ */
+class WaitStatistics {
+private:
+	std::atomic<uint64_t> m_counter{};
+	std::atomic<uint64_t> m_nanoseconds{};
+
+public:
+	/**************************
+	 * @brief Initializes both counters to zero.
+	 *
+	 * @locking Is not required.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE WaitStatistics() noexcept = default;
+
+	WaitStatistics(const WaitStatistics&) = delete;
+	WaitStatistics(WaitStatistics&&) = delete;
+	WaitStatistics& operator=(const WaitStatistics&) = delete;
+	WaitStatistics& operator=(WaitStatistics&&) = delete;
+
+	/**************************
+	 * @brief Records one completed wait.
+	 *
+	 * @param start Timestamp taken before checking the slot.
+	 *
+	 * @locking Is not required.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE void Record(const Timer& start) noexcept
+	{
+		(void)m_counter.fetch_add(1, std::memory_order_relaxed);
+		(void)m_nanoseconds.fetch_add(
+			static_cast<uint64_t>(Timer::Duration{ Timer{} - start }.GetNanoseconds()), std::memory_order_relaxed);
+	}
+
+	/**************************
+	 * @locking Is not required.
+	 *
+	 * @return Number of completed waits.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] uint64_t GetCounter() const noexcept
+	{
+		return m_counter.load(std::memory_order_acquire);
+	}
+
+	/**************************
+	 * @locking Is not required.
+	 *
+	 * @return Total time spent waiting in nanoseconds.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] uint64_t GetNanoseconds() const noexcept
+	{
+		return m_nanoseconds.load(std::memory_order_acquire);
+	}
+};
+
+/**************************
+ * @brief Action taken by the reader after printing a queued record.
+ */
+enum class ReadAction : uint8_t { Undefined, Rotate, Stop, Max };
+
+/**************************
+ * @param value The action taken by the reader.
+ *
+ * @locking Is not required.
+ *
+ * @return The action name or "Unknown" for an unrecognized value.
+ *
+ * @todo Add tests coverage.
+ */
+FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(const ReadAction value) noexcept
+{
+	static_assert(U(ReadAction::Max) == 3, "Absence of read action enum transcription");
+
+	switch (value) {
+	case ReadAction::Undefined:
+		return "Undefined";
+	case ReadAction::Rotate:
+		return "Rotate";
+	case ReadAction::Stop:
+		return "Stop";
+	case ReadAction::Max:
+		return "Max";
+	default:
+		if !consteval {
+			LOG_ERROR("Unknown log read action: {}", U(value));
+		}
+		return "Unknown";
+	}
+}
+
+/**************************
+ * @brief Buffer storage with write->read concurrency synchronization and write FIFO ordering.
+ *
+ * @note The ring assigns each writer a ticket for its slot. Only the reader releases slots for reuse.
+ * - Read condition is number of writes is greater than taken read index - "Buffer contains data to be read";
+ * - Write condition is number of reads is equal to taken write ticket - "Buffer is empty and that is my turn to write".
+ *
+ * @tparam BufferSize Size of the buffer in bytes.
+ * @tparam BufferAlign Power-of-two alignment in bytes that divides BufferSize.
+ *
+ * @concurrency Yes.
+ */
+template <uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BufferSize > 0 && BufferSize % 8 == 0 && BufferAlign > 0 && ((BufferAlign & (BufferAlign - 1)) == 0)
+		&& BufferSize % BufferAlign == 0)
+class Buffer {
+public:
+	/**************************
+	 * @brief Gives the sole reader exclusive access to a published record until the guard releases the slot.
+	 *
+	 * @note Acquiring the write counter observes the payload. The next writer to the same buffer waits
+	 * for the read counter increment in the destructor.
+	 *
+	 * @concurrency Yes.
+	 */
+	class ReadGuard {
+	private:
+		Buffer& m_buffer;
+
+	public:
+		/**************************
+		 * @brief Begins a read operation by waiting until there is data available to read.
+		 *
+		 * @note Read condition is number of writes is greater than taken read index - "Buffer contains data to be
+		 * read".
+		 * @note With MSAPI_LOGGER_DIAGNOSTIC enabled, the read operation will track waiting time and count unique
+		 * reads.
+		 *
+		 * @param buffer The buffer to read from.
+		 * @param waits Read wait statistics for this logger.
+		 *
+		 * @locking Is not required.
+		 *
+		 * @todo Add tests coverage.
+		 */
+		FORCE_INLINE explicit ReadGuard(Buffer& buffer, WaitStatistics& waits) noexcept
+			: m_buffer{ buffer }
+		{
+			// Friendship access.
+			const auto targetWritesIndex{ m_buffer.m_readsCounter.load(std::memory_order_acquire) };
+
+			if constexpr (MSAPI_LOGGER_DIAGNOSTIC) {
+				const Timer timestamp{};
+				bool waited{};
+				while (true) {
+					// Friendship access.
+					const auto writesCounter{ m_buffer.m_writesCounter.load(std::memory_order_acquire) };
+					if (writesCounter > targetWritesIndex) [[likely]] {
+						if (waited) {
+							waits.Record(timestamp);
+						}
+						return;
+					}
+
+					waited = true;
+					// Friendship access.
+					m_buffer.m_writesCounter.wait(writesCounter, std::memory_order_acquire);
+				}
+			}
+			else {
+				while (true) {
+					// Friendship access.
+					const auto writesCounter{ m_buffer.m_writesCounter.load(std::memory_order_acquire) };
+					if (writesCounter > targetWritesIndex) [[likely]] {
+						return;
+					}
+
+					// Friendship access.
+					m_buffer.m_writesCounter.wait(writesCounter, std::memory_order_acquire);
+				}
+			}
+		}
+
+		/**************************
+		 * @brief Ends a read operation by incrementing the read counter and notifying waiting writers.
+		 *
+		 * @locking Is not required.
+		 *
+		 * @todo Add tests coverage.
+		 */
+		FORCE_INLINE ~ReadGuard() noexcept
+		{
+			// Friendship access.
+			(void)m_buffer.m_readsCounter.fetch_add(1, std::memory_order_release);
+			m_buffer.m_readsCounter.notify_all();
+		}
+
+		ReadGuard(const ReadGuard&) = delete;
+		ReadGuard(ReadGuard&&) = delete;
+		ReadGuard& operator=(const ReadGuard&) = delete;
+		ReadGuard& operator=(ReadGuard&&) = delete;
+	};
+
+private:
+	/**************************
+	 * @brief Gives one writer exclusive access to a slot until the guard publishes the record.
+	 *
+	 * @note Only one ticket matches the read counter. The reader advances it after consuming the record.
+	 *
+	 * @concurrency Yes.
+	 */
+	class WriteGuard {
+	private:
+		Buffer& m_buffer;
+
+	public:
+		/**************************
+		 * @brief Begins a write operation by waiting until it is this write ticket's turn.
+		 *
+		 * @note Write condition is number of reads is equal to taken write ticket - "Buffer is empty and that is my
+		 * turn to write".
+		 * @note With MSAPI_LOGGER_DIAGNOSTIC enabled, the write operation will track waiting time and count unique
+		 * waits.
+		 *
+		 * @param buffer Slot to publish when the guard leaves scope.
+		 * @param ticket The write ticket number indicating the order of this write operation.
+		 * @param waits Write wait statistics for this queue.
+		 *
+		 * @locking Is not required.
+		 *
+		 * @todo Add tests coverage.
+		 */
+		FORCE_INLINE explicit WriteGuard(Buffer& buffer, const uint64_t ticket, WaitStatistics& waits) noexcept
+			: m_buffer{ buffer }
+		{
+			if constexpr (MSAPI_LOGGER_DIAGNOSTIC) {
+				const Timer timestamp{};
+				bool waited{};
+
+				while (true) {
+					// Friendship access.
+					const auto turn{ m_buffer.m_readsCounter.load(std::memory_order_acquire) };
+					if (turn == ticket) [[likely]] {
+						if (waited) {
+							waits.Record(timestamp);
+						}
+						return;
+					}
+
+					waited = true;
+					// Friendship access.
+					m_buffer.m_readsCounter.wait(turn, std::memory_order_acquire);
+				}
+			}
+			else {
+				while (true) {
+					// Friendship access.
+					const auto turn{ m_buffer.m_readsCounter.load(std::memory_order_acquire) };
+					if (turn == ticket) [[likely]] {
+						return;
+					}
+
+					// Friendship access.
+					m_buffer.m_readsCounter.wait(turn, std::memory_order_acquire);
+				}
+			}
+		}
+
+		/**************************
+		 * @brief Ends a write operation by incrementing the write counter and notifying waiting readers.
+		 *
+		 * @locking Is not required.
+		 *
+		 * @todo Add tests coverage.
+		 */
+		FORCE_INLINE ~WriteGuard() noexcept
+		{
+			// Friendship access.
+			(void)m_buffer.m_writesCounter.fetch_add(1, std::memory_order_release);
+			m_buffer.m_writesCounter.notify_one();
+		}
+
+		WriteGuard(const WriteGuard&) = delete;
+		WriteGuard(WriteGuard&&) = delete;
+		WriteGuard& operator=(const WriteGuard&) = delete;
+		WriteGuard& operator=(WriteGuard&&) = delete;
+	};
+
+private:
+	uint64_t m_size{};
+	char* m_buffer{};
+	std::atomic<uint64_t> m_readsCounter{};
+	std::atomic<uint64_t> m_writesCounter{};
+	ReadAction m_action{};
+
+public:
+	/**************************
+	 * @brief Constructs an empty buffer instance.
+	 *
+	 * @locking Is not required.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE Buffer() noexcept = default;
+
+	/**************************
+	 * @brief Releases the allocated buffer memory if it has been allocated.
+	 *
+	 * @pre The reader and all writers, including those waiting for their tickets, must have finished.
+	 *
+	 * @locking Is not required.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE ~Buffer() noexcept
+	{
+		if (m_buffer != nullptr) [[likely]] {
+			free(m_buffer);
+		}
+	}
+
+	Buffer(const Buffer&) = delete;
+	Buffer(Buffer&&) = delete;
+	Buffer& operator=(const Buffer&) = delete;
+	Buffer& operator=(Buffer&&) = delete;
+
+	/**************************
+	 * @brief Allocates memory for the buffer with the specified alignment and size.
+	 *
+	 * @pre Allocation must finish before the first read or write.
+	 *
+	 * @locking The caller serializes allocation.
+	 *
+	 * @return True if the buffer was successfully allocated or already allocated, false otherwise.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] bool Allocate() noexcept
+	{
+		if (m_buffer != nullptr) [[likely]] {
+			return true;
+		}
+
+		m_buffer = static_cast<char*>(aligned_alloc(BufferAlign, BufferSize));
+		return m_buffer != nullptr;
+	}
+
+	/**************************
+	 * @locking The sole reader holds a ReadGuard for this slot.
+	 *
+	 * @return The size of the buffer in bytes.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] uint64_t GetSize() const noexcept { return m_size; }
+
+	/**************************
+	 * @locking The sole reader holds a ReadGuard for this slot.
+	 *
+	 * @return Pointer to the record data, valid until the reader releases the slot.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] const char* GetBuffer() const noexcept { return m_buffer; }
+
+	/**************************
+	 * @locking The sole reader holds a ReadGuard for this slot.
+	 *
+	 * @return The action to take after printing this record.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] ReadAction GetAction() const noexcept { return m_action; }
+
+	/**************************
+	 * @locking Is not required.
+	 *
+	 * @return The number of records published in this slot.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] uint64_t GetWritesCounter() const noexcept
+	{
+		return m_writesCounter.load(std::memory_order_relaxed);
+	}
+
+	/**************************
+	 * @brief Writes the first record into this slot and reserves another slot for each remaining part.
+	 *
+	 * @note A formatted message that exceeds the available space is formatted again in full. All parts use
+	 * the second result and the same prefix. The reader executes the action only after the last part.
+	 *
+	 * @tparam Accessor Producer accessor for this ring.
+	 * @tparam Ts Types of the format arguments. An empty pack selects a ready-to-write string view.
+	 *
+	 * @param accessor Source of subsequent slots and tickets.
+	 * @param ticket Writer's ticket for this slot.
+	 * @param waits Write wait statistics for this queue.
+	 * @param exceptionsCounter Formatting exceptions across all slots in this queue.
+	 * @param action Action to take after printing the last part.
+	 * @param level The log level of the message.
+	 * @param place The call site in Function(Line) format.
+	 * @param message Message text or checked format string.
+	 * @param args Arguments for the format string.
+	 *
+	 * @pre The slot is allocated and the writer owns a unique ticket for it.
+	 *
+	 * @locking A WriteGuard publishes each part before the writer reserves the next slot.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	template <typename Accessor, typename... Ts>
+	FORCE_INLINE void Write(Accessor& accessor, const uint64_t ticket, WaitStatistics& waits,
+		std::atomic<uint64_t>& exceptionsCounter, const ReadAction action, const Level level,
+		const std::string_view place,
+		const std::conditional_t<sizeof...(Ts) == 0, std::string_view, std::format_string<Ts...>>& message,
+		Ts&&... args) noexcept
+	{
+		constexpr std::string_view noSpace{ "No space for the next UTF-8 code point after the log prefix" };
+		std::optional<std::string> formatted;
+		std::string_view remaining;
+		uint64_t prefixSize{};
+		{
+			const WriteGuard _{ *this, ticket, waits };
+			m_action = action;
+			try {
+				const auto prefix{ std::format_to_n(m_buffer, BufferSize, "# {} {} {:>7} {} ", Timer{},
+					EnumToLogString(level), /*6 is max PID digits on x64 + 1*/ T_PTHREAD_ID, place) };
+				prefixSize = static_cast<uint64_t>(prefix.size);
+				if (prefixSize > BufferSize) [[unlikely]] {
+					WriteException(exceptionsCounter, "Log prefix exceeds the buffer size");
+					return;
+				}
+
+				const auto capacity{ BufferSize - prefixSize };
+				if constexpr (sizeof...(Ts) == 0) {
+					remaining = message;
+				}
+				else {
+					const auto result{ std::format_to_n(
+						prefix.out, static_cast<int64_t>(capacity), message, std::forward<Ts>(args)...) };
+					if (static_cast<uint64_t>(result.size) <= capacity) [[likely]] {
+						m_size = static_cast<uint64_t>(result.out - m_buffer);
+						return;
+					}
+
+					// format_to_n reports the full length but discards the tail. Never mix two formatter results.
+					formatted.emplace();
+					formatted->reserve(static_cast<uint64_t>(result.size));
+					std::format_to(std::back_inserter(*formatted), message, std::forward<Ts>(args)...);
+					remaining = *formatted;
+				}
+
+				// Second formatting can fit into the buffer.
+				if (remaining.size() <= capacity) [[likely]] {
+					if (!remaining.empty()) {
+						memcpy(prefix.out, remaining.data(), remaining.size());
+					}
+					m_size = prefixSize + remaining.size();
+					return;
+				}
+
+				const auto size{ GetPartSize(remaining, capacity) };
+				if (size == 0) [[unlikely]] {
+					WriteException(exceptionsCounter, noSpace);
+					return;
+				}
+
+				// The reader can release this slot for reuse as soon as the guard publishes it.
+				memcpy(T_THREAD_BUFFER<BufferSize>, m_buffer, prefixSize);
+				memcpy(prefix.out, remaining.data(), size);
+				remaining.remove_prefix(size);
+				m_size = prefixSize + size;
+				m_action = ReadAction::Undefined;
+			}
+			catch (...) {
+				WriteException(exceptionsCounter, CatchAnyException());
+				return;
+			}
+		}
+
+		const auto capacity{ BufferSize - prefixSize };
+		while (!remaining.empty()) {
+			uint64_t nextTicket{};
+			auto& next{ accessor.template GetCurrent<SYNCED>(nextTicket) };
+			const WriteGuard _{ next, nextTicket, waits };
+			const auto size{ GetPartSize(remaining, capacity) };
+			if (size == 0) [[unlikely]] {
+				next.m_action = action;
+				next.WriteException(exceptionsCounter, noSpace);
+				return;
+			}
+
+			memcpy(next.m_buffer, T_THREAD_BUFFER<BufferSize>, prefixSize);
+			memcpy(next.m_buffer + prefixSize, remaining.data(), size);
+			next.m_size = prefixSize + size;
+			remaining.remove_prefix(size);
+			next.m_action = remaining.empty() ? action : ReadAction::Undefined;
+		}
+	}
+
+private:
+	/**************************
+	 * @brief Finds the largest part that fits without splitting a UTF-8 code point.
+	 *
+	 * @param message Remaining message bytes.
+	 * @param capacity Available bytes after the prefix.
+	 *
+	 * @locking Is not required.
+	 *
+	 * @return The part size in bytes, or zero if no complete code point fits.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] static uint64_t GetPartSize(
+		const std::string_view message, const uint64_t capacity) noexcept
+	{
+		if (message.size() <= capacity) {
+			return message.size();
+		}
+
+		// The next part must not start with a UTF-8 continuation byte (10xxxxxx).
+		auto size{ capacity };
+		while ((static_cast<uint8_t>(message[size]) & 0xC0) == 0x80) {
+			// More than three continuation bytes cannot belong to one code point. Keep the original byte split.
+			if (size == 0 || capacity - size == 3) [[unlikely]] {
+				return capacity;
+			}
+			--size;
+		}
+		return size;
+	}
+
+	/**************************
+	 * @brief Replaces the current record with a bounded error report and counts the failure.
+	 *
+	 * @param exceptionsCounter Formatting exceptions across all slots in this queue.
+	 * @param description Error description.
+	 *
+	 * @locking The caller holds the slot's WriteGuard.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE void WriteException(
+		std::atomic<uint64_t>& exceptionsCounter, const std::string_view description) noexcept
+	{
+		(void)exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+		constexpr auto prefixSize{ std::min(BufferSize, EXCEPTION_BEGINNING.size()) };
+		memcpy(m_buffer, EXCEPTION_BEGINNING.data(), prefixSize);
+		const auto size{ GetPartSize(description, BufferSize - prefixSize) };
+		if (size != 0) {
+			memcpy(m_buffer + prefixSize, description.data(), size);
+		}
+		m_size = prefixSize + size;
+	}
+
+	// Access for write counters.
+	friend class WriteGuard;
+	// Access for read counters.
+	friend class ReadGuard;
+};
+
+/**************************
+ * @brief Functional wrapper for a circular buffer container with synchronized write access.
+ *
+ * @note The reader waits on the next slot in FIFO order. Only stop statistics sum the per-slot write counters.
+ *
+ * @tparam BuffersCount Count of buffers in the circular container.
+ * @tparam BufferSize Size of each buffer.
+ * @tparam BufferAlign Alignment of each buffer.
+ *
+ * @concurrency Yes.
+ */
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BuffersCount > 0)
+class Buffers {
+private:
+	static inline constexpr uint8_t ALLOCATED{ 1 << 0 };
+	static inline constexpr uint8_t RUNNING{ 1 << 1 };
+
+	CircleContainer<Buffer<BufferSize, BufferAlign>, BuffersCount> m_container;
+	CircleContainer<Buffer<BufferSize, BufferAlign>, BuffersCount>::Accessor m_accessor{ m_container };
+	std::atomic<uint8_t> m_state{};
+	std::atomic<uint64_t> m_skippedWritesCounter{};
+	std::atomic<uint64_t> m_exceptionsCounter{};
+	WaitStatistics m_writeWaitStatistics;
+
+public:
+	/**************************
+	 * @brief Constructs the Buffers object.
+	 *
+	 * @locking Is not required.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE Buffers() noexcept = default;
+
+	Buffers(const Buffers&) = delete;
+	Buffers(Buffers&&) = delete;
+	Buffers& operator=(const Buffers&) = delete;
+	Buffers& operator=(Buffers&&) = delete;
+
+	/**************************
+	 * @brief Allocates all slots before publishing the allocation flag to writers.
+	 *
+	 * @locking The caller serializes allocation. Logger::Start holds m_lifecycleLock.
+	 *
+	 * @return True if all buffers were successfully allocated, false otherwise.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] bool Allocate() noexcept
+	{
+		if ((m_state.load(std::memory_order_acquire) & ALLOCATED) != 0) {
+			return true;
+		}
+
+		for (auto& buffer : m_accessor.GetElements()) {
+			if (!buffer.Allocate()) [[unlikely]] {
+				return false;
+			}
+		}
+
+		(void)m_state.fetch_or(ALLOCATED, std::memory_order_release);
+		return true;
+	}
+
+	/**************************
+	 * @brief Updates the reader state without changing the allocation flag.
+	 *
+	 * @param running Whether the reader accepts new records.
+	 *
+	 * @locking Is not required.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE void SetRunning(const bool running) noexcept
+	{
+		if (running) {
+			(void)m_state.fetch_or(RUNNING, std::memory_order_release);
+			return;
+		}
+
+		(void)m_state.fetch_and(static_cast<uint8_t>(~RUNNING), std::memory_order_release);
+	}
+
+	/**************************
+	 * @locking Is not required.
+	 *
+	 * @return Total published records.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] uint64_t GetWritesCounter() const noexcept
+	{
+		uint64_t total{};
+		for (const auto& buffer : m_accessor.GetElements()) {
+			total += buffer.GetWritesCounter();
+		}
+
+		return total;
+	}
+
+	/**************************
+	 * @locking Is not required.
+	 *
+	 * @return Total skipped writes.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] uint64_t GetSkippedWritesCounter() const noexcept
+	{
+		return m_skippedWritesCounter.load(std::memory_order_relaxed);
+	}
+
+	/**************************
+	 * @locking Is not required.
+	 *
+	 * @return Number of formatting exceptions across all slots in this queue.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] uint64_t GetExceptionsCounter() const noexcept
+	{
+		return m_exceptionsCounter.load(std::memory_order_acquire);
+	}
+
+	/**************************
+	 * @locking Is not required.
+	 *
+	 * @return Write wait statistics for this queue.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] const WaitStatistics& GetWriteWaitStatistics() const noexcept
+	{
+		return m_writeWaitStatistics;
+	}
+
+	/**************************
+	 * @locking External synchronization is required.
+	 *
+	 * @return The circular container of buffers.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE CircleContainer<Buffer<BufferSize, BufferAlign>, BuffersCount>& GetContainer() noexcept
+	{
+		return m_container;
+	}
+
+	/**************************
+	 * @brief Skips and counts the write without reserving a slot unless the buffers are allocated and the reader
+	 * is running.
+	 *
+	 * @note A writer waits if the reader has yet to release its reserved slot.
+	 *
+	 * @tparam Args Types of the checked message arguments.
+	 *
+	 * @param action Action to take after printing this record.
+	 * @param args Arguments for Buffer::Write.
+	 *
+	 * @locking Is not required.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	template <typename... Args> void Write(const ReadAction action, Args&&... args) noexcept
+	{
+		if (m_state.load(std::memory_order_acquire) != (ALLOCATED | RUNNING)) [[unlikely]] {
+			m_skippedWritesCounter.fetch_add(1, std::memory_order_relaxed);
+			return;
+		}
+
+		uint64_t ticket{};
+		auto& buffer{ m_accessor.template GetCurrent<SYNCED>(ticket) };
+		buffer.Write(
+			m_accessor, ticket, m_writeWaitStatistics, m_exceptionsCounter, action, std::forward<Args>(args)...);
+	}
+};
+
+inline constexpr bool TO_BUFFER{ true };
+inline constexpr bool DIRECTLY{};
+
+/**************************
+ * @brief Logger based on "Multiply writers - one reader" functional model with FIFO ordering. Supports two
+ * destinations: file and console. In file logging can be separated by days.
+ *
+ * @attention
+ * - Constructing the logger disables synchronization between C and C++ I/O buffers.
+ * - By default logging to file is enabled and logging to console is disabled, the default logging level is Warning,
+ * separate days is disabled.
+ * - Formatters must never log, directly or indirectly. A nested write can deadlock while the outer
+ *   write holds a ring slot or the output lock.
+ * - Use WriteToConsole() on the same logger instance for concurrent output to std::cout. Other instances
+ *   and direct writes to std::cout do not share its lock.
+ * - The logger preserves code point boundaries when splitting valid UTF-8. It does not validate the input
+ *   or keep grapheme clusters together.
+ *
+ * @note LOG_* macros filter by level before evaluating their arguments. For work performed solely to build
+ * a message outside the macro, use IsLevelEnabled() with the same level. Write() bypasses level filtering.
+ * @note Before the first Start() and after Stop() returns, the logger skips and counts TO_BUFFER writes until the
+ * reader starts. These messages never enter the queue. DIRECTLY writes remain available.
+ * @note The writer captures the timestamp just before formatting the prefix, after evaluating the arguments
+ * and acquiring the first buffer slot (TO_BUFFER) or the output lock (DIRECTLY). Expensive arguments and
+ * waits for the slot or lock can make the timestamp later than the event.
+ * @note All parts of a long queued message share the same prefix and timestamp. Other writers can insert records
+ * between parts. Each part counts as a separate write and read. If the next code point cannot fit after the
+ * prefix, the logger records a buffer error and discards the remaining text. Earlier parts stay in the log.
+ * @note Formatters and arguments must support repeated formatting. DIRECTLY formats the message once per
+ * destination with the same timestamp. TO_BUFFER formats an oversized message again into a temporary string.
+ * A formatting failure replaces a queued message with an error record before the first part is published.
+ * The logger splits ready-to-write strings directly.
+ * @note Logging cost:
+ * - One compare in case of disabled logging level;
+ * - Copying a message in buffer and formatting if any on enabled logging level and available buffer.
+ * Writers reserve slots in FIFO order. Each writer waits only for its own slot. A single reader thread consumes
+ * the records and releases the slots for reuse.
+ * @note Includes five logging levels: PROTOCOL, DEBUG, INFO, WARNING, and ERROR - from high to low priority. Higher
+ * level includes all lower levels. Log entry pattern is: "# YYYY-MM-DD HH:MM:SS.NNNNNNNNN {:<8 Level} {:>7 Pthread id}
+ * Function(Line) Message.\n"
+ * @note At midnight UTC the daily timer queues a rotation record. The reader switches files in FIFO order
+ * without stopping the logger. If opening the next file fails, the reader keeps writing to the current file.
+ * A failed write or flush suspends file output until a successful rotation or restart. The logger counts
+ * directory creation and file open failures even when the reader starts successfully. It reports these failures
+ * through DIRECTLY. It reports write, flush and close errors to std::cout only when console output is enabled.
+ * @note Console write failures count as exceptions even when std::cout does not throw. Failures while reporting
+ * errors count as suppressed exceptions. The logger leaves the stream state and exception mask to the caller.
+ * @note Each logger accumulates its own statistics across restarts. Stop() prints them before the final file close
+ * and console flush. Errors from these operations appear in the counters on the next run.
+ * @note With MSAPI_LOGGER_DIAGNOSTIC enabled, the logger will track waiting times and counts for both unique reads and
+ * writes. Results will be printed in info level at the successful stop.
+ *
+ * @see Buffers::Write() for the conditions under which the logger skips writes, Stop() for the caller's
+ * responsibilities during shutdown, and guidelines/logging.md for logging conventions.
+ *
+ * @tparam BuffersCount Count of buffers in the circular container.
+ * @tparam BufferSize Size of each buffer.
+ * @tparam BufferAlign Alignment of each buffer.
+ * @tparam FileBufferSize Size of the file stream buffer in bytes.
+ *
+ * @concurrency Yes.
+ *
+ * @todo Move work that can log, including HandleDeleteRequest(), out of asynchronous signal handlers.
+ * If a signal interrupts the reader while the ring is full, a nested write can block the only thread that can
+ * free a slot.
+ */
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+class Logger : private Timer::Event::IHandler {
+private:
+	// OpenFile prepares the log directory at startup.
+	static inline constexpr bool NEW{};
+	// OpenFile flushes the current stream before switching files.
+	static inline constexpr bool ROTATE{ true };
+
+private:
+	std::atomic<uint64_t> m_exceptionsCounter{};
+	std::atomic<uint64_t> m_suppressedExceptionsCounter{};
+	Buffers<BuffersCount, BufferSize, BufferAlign> m_buffers;
+	CircleContainer<Buffer<BufferSize, BufferAlign>, BuffersCount>::Accessor m_accessor{ m_buffers.GetContainer() };
+	WaitStatistics m_readWaitStatistics;
+	std::thread m_thread;
+	std::string m_name;
+	std::string m_parentDirectory;
+	Timer::Event m_timerToSeparate{ this };
+	// The storage must outlive the stream that borrows it.
+	std::array<char, FileBufferSize> m_fileBuffer;
+	std::ofstream m_fd;
+	mutable Lock::Atomic m_directWriteLock;
+	mutable Lock::Atomic m_lifecycleLock;
+	std::atomic<bool> m_isRunning{};
+	std::atomic<bool> m_doSeparateDays{};
+	std::atomic<bool> m_toFile{ true };
+	std::atomic<bool> m_toConsole{};
+	std::atomic<Level> m_level{ Level::Warning };
+
+public:
+	/**************************
+	 * @brief Constructs the logger with calling std::ios_base::sync_with_stdio(false) which disables synchronization
+	 * between C and C++ I/O buffers.
+	 *
+	 * @locking Is not required.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE Logger() noexcept { std::ios_base::sync_with_stdio(false); }
+
+	/**************************
+	 * @brief Stops the logger before destruction if it is still running.
+	 *
+	 * @pre All external writers must have finished.
+	 *
+	 * @locking Locks in Stop().
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE ~Logger() noexcept
+	{
+		if (IsRunning()) {
+			// Read/Write lock inside.
+			Stop();
+		}
+	}
+
+	Logger(const Logger&) = delete;
+	Logger(Logger&&) = delete;
+	Logger& operator=(const Logger&) = delete;
+	Logger& operator=(Logger&&) = delete;
+
+public:
+	/**************************
+	 * @brief Stops the logger if it is running. Prints final statistics about writes and reads from buffers on
+	 * successful stop.
+	 *
+	 * @note This call does not deallocate the allocated buffers.
+	 * @note The reader snapshots the counters before writing the final statistics at debug level. Errors while
+	 * printing the statistics, closing the file or flushing the console are counted after this snapshot.
+	 * @note With MSAPI_LOGGER_DIAGNOSTIC enabled, the stop operation will print diagnostic statistics about buffer
+	 * waits into info level.
+	 * @note After Stop() returns, buffered writes are skipped and counted until the next successful Start(). Direct
+	 * output remains available.
+	 *
+	 * @pre Finish all outstanding writes and prevent new external writes until Stop() returns.
+	 *
+	 * @locking Holds m_lifecycleLock and takes m_directWriteLock for direct output, file closure and console flush.
+	 *
+	 * @todo Prevent writers that already checked RUNNING from reserving a slot after the stop marker.
+	 * They can block indefinitely or leave unread records for the next run.
+	 * @todo Finish all parts of an accepted message before the reader exits. The stop marker can currently
+	 * fall between two parts of the same message.
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE void Stop() noexcept
+	{
+		const Lock::Atomic::Guard _{ m_lifecycleLock };
+
+		if (!m_isRunning.load(std::memory_order_acquire)) [[unlikely]] {
+			Write<DIRECTLY>(Level::Debug, LOG_PLACE, "Logger already stopped");
+			return;
+		}
+
+		if (m_timerToSeparate.IsRunning()) {
+			m_timerToSeparate.Stop();
+		}
+
+		m_buffers.Write(MSAPI_LOGGER_DIAGNOSTIC ? ReadAction::Undefined : ReadAction::Stop, Level::Debug, LOG_PLACE,
+			std::string_view{ "Logger is stopping" });
+		if constexpr (MSAPI_LOGGER_DIAGNOSTIC) {
+			constexpr std::format_string<uint64_t, uint64_t, uint64_t, uint64_t> pattern{
+				"Diagnostic statistics:\n{{"
+				"\n\tBuffers write beginning waiting counter     : {}"
+				"\n\tBuffers write beginning waiting nanoseconds : {}"
+				"\n\tBuffers read beginning waiting counter      : {}"
+				"\n\tBuffers read beginning waiting nanoseconds  : {}"
+				"\n}}"
+			};
+			const auto& writeWaits{ m_buffers.GetWriteWaitStatistics() };
+			m_buffers.Write(ReadAction::Stop, Level::Info, LOG_PLACE, pattern, writeWaits.GetCounter(),
+				writeWaits.GetNanoseconds(), m_readWaitStatistics.GetCounter(), m_readWaitStatistics.GetNanoseconds());
+		}
+
+		m_buffers.SetRunning(false);
+		m_thread.join();
+		const Lock::Atomic::Guard _{ m_directWriteLock };
+		// DIRECTLY also prints the final statistics to std::cout when the file is unavailable.
+		const bool flushConsole{ m_toConsole.load(std::memory_order_acquire) || !m_fd.is_open() || !m_fd.good() };
+		CloseFile();
+		if (flushConsole && std::cout.good()) {
+			try {
+				std::cout.flush();
+				CheckConsole(m_exceptionsCounter);
+			}
+			catch (...) {
+				(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+
+		m_isRunning.store(false, std::memory_order_release);
+	}
+
+	/**************************
+	 * @brief Starts the logger in own pthread if it is not started yet.
+	 *
+	 * @note On starting the logger it will attempt to allocate buffers.
+	 * @note File path is: "{parentDirectory}/{name}_{YYYY-MM-DD_HH:MM:SS.NNNNNNNNN}.log"
+	 *
+	 * @tparam NameType Universal reference string type for name.
+	 *
+	 * @param name The name of the logger. If empty, the logger will be assigned a default name "Unnamed". All spaces in
+	 * the name will be replaced with underscores.
+	 * @param parentDirectory The parent directory where log files will be stored in own logs subdirectory. Must not be
+	 * empty. Trailing slash will be added if missing. Will be created with 0755 permissions if it does not exist.
+	 *
+	 * @locking Holds m_lifecycleLock and takes m_directWriteLock for direct output and file operations.
+	 *
+	 * @return True if the reader started, false otherwise.
+	 *
+	 * @todo Check the rotation timer's Start() result and report when daily rotation was requested but failed to start.
+	 * @todo Add tests coverage.
+	 */
+	template <typename NameType>
+		requires std::is_same_v<std::decay_t<NameType>, std::string> || std::is_convertible_v<NameType, std::string>
+	FORCE_INLINE [[nodiscard]] bool Start(NameType&& name, const std::string_view parentDirectory) noexcept
+	{
+		const Lock::Atomic::Guard _{ m_lifecycleLock };
+
+		if (m_isRunning.load(std::memory_order_acquire)) [[unlikely]] {
+			Write<TO_BUFFER>(Level::Debug, LOG_PLACE, "Logger is already started");
+			return false;
+		}
+
+		const auto level{ m_level.load(std::memory_order_acquire) };
+		if (level < Level::Error || level > Level::Protocol) [[unlikely]] {
+			Write<DIRECTLY>(
+				Level::Warning, LOG_PLACE, "Logger cannot start due to unexpected level: {}", EnumToString(level));
+			return false;
+		}
+
+		if (parentDirectory.empty()) [[unlikely]] {
+			Write<DIRECTLY>(Level::Warning, LOG_PLACE, "Logger cannot start due to empty parent directory");
+			return false;
+		}
+
+		if (!m_buffers.Allocate()) [[unlikely]] {
+			Write<DIRECTLY>(Level::Warning, LOG_PLACE, "Logger cannot start due to buffers are not allocated");
+			return false;
+		}
+
+		const auto toFile{ m_toFile.load(std::memory_order_acquire) };
+		std::string path;
+		try {
+			m_name = std::forward<NameType>(name);
+			if (m_name.empty()) [[unlikely]] {
+				m_name = "Unnamed";
+			}
+
+			m_parentDirectory = std::string{ parentDirectory };
+			if (m_parentDirectory.back() != '/') {
+				m_parentDirectory += '/';
+			}
+
+			if (toFile) {
+				path = OpenFile<NEW>();
+			}
+
+			m_thread = std::thread{ [this]() {
+				m_buffers.SetRunning(true);
+				m_isRunning.store(true, std::memory_order_release);
+				m_isRunning.notify_one();
+
+				while (true) {
+					ReadAction action{};
+					{
+						auto& current{ m_accessor.template GetCurrent<UNSYNCED>() };
+						const typename std::decay_t<decltype(current)>::ReadGuard reader{ current,
+							m_readWaitStatistics };
+						// ReadGuard owns the slot. Only the output streams need synchronization with DIRECTLY.
+						Print(std::string_view{ current.GetBuffer(), current.GetSize() });
+						action = current.GetAction();
+					}
+
+					if (action != ReadAction::Undefined) [[unlikely]] {
+						if (action == ReadAction::Stop) {
+							break;
+						}
+
+						(void)OpenFile<ROTATE>();
+					}
+				}
+
+				Write<DIRECTLY>(Level::Debug, LOG_PLACE,
+					"Logger is stopped, statistics:\n{{"
+					"\n\tWrites counter                : {}"
+					"\n\tReads counter                 : {}"
+					"\n\tSkipped writes counter        : {}"
+					"\n\tExceptions counter            : {}"
+					"\n\tSuppressed exceptions counter : {}"
+					"\n\tBuffers exceptions counter    : {}"
+					"\n}}",
+					m_buffers.GetWritesCounter(), m_accessor.GetCounter(), m_buffers.GetSkippedWritesCounter(),
+					m_exceptionsCounter.load(std::memory_order_acquire),
+					m_suppressedExceptionsCounter.load(std::memory_order_acquire), m_buffers.GetExceptionsCounter());
+			} };
+		}
+		catch (...) {
+			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+			Write<DIRECTLY>(Level::Error, LOG_PLACE, CatchAnyException());
+			const Lock::Atomic::Guard lock{ m_directWriteLock };
+			CloseFile();
+			return false;
+		}
+
+		// Protect race between running the pthread and logger destruction.
+		m_isRunning.wait(false, std::memory_order_acquire);
+
+		if (!path.empty() && m_doSeparateDays.load(std::memory_order_acquire) && !m_timerToSeparate.IsRunning()) {
+			m_timerToSeparate.Start(Timer::GetSecondsToTomorrow(), static_cast<time_t>(SECONDS_IN_DAY),
+				/*instantCall=*/false);
+		}
+
+		Write<TO_BUFFER>(Level::Debug, LOG_PLACE,
+			"Logging loop is started. Logger parameters:\n{{"
+			"\n\tName             : {}"
+			"\n\tParent directory : {}"
+			"\n\tFile path        : {}"
+			"\n\tLevel            : {}"
+			"\n\tTo file          : {}"
+			"\n\tDo separate days : {}"
+			"\n\tTo console       : {}"
+			"\n\tBuffers count    : {}"
+			"\n\tBuffer size      : {}"
+			"\n\tBuffer align     : {}"
+			"\n\tFile buffer size : {}"
+			"\n\tDiagnostic       : {}"
+			"\n}}",
+			m_name, m_parentDirectory, path, EnumToString(m_level.load(std::memory_order_acquire)), toFile,
+			m_doSeparateDays.load(std::memory_order_acquire), m_toConsole.load(std::memory_order_acquire), BuffersCount,
+			BufferSize, BufferAlign, FileBufferSize, bool{ MSAPI_LOGGER_DIAGNOSTIC });
+		return true;
+	}
+
+	/**************************
+	 * @locking Is not required.
+	 *
+	 * @return True if the logger is running, false otherwise.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] bool IsRunning() const noexcept { return m_isRunning.load(std::memory_order_acquire); }
+
+	/**************************
+	 * @locking Is not required.
+	 *
+	 * @return True if the logger is set to separate days, false otherwise.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] bool GetDoSeparateDays() const noexcept
+	{
+		return m_doSeparateDays.load(std::memory_order_acquire);
+	}
+
+	/**************************
+	 * @brief Set whether the logger should separate logs by days. Works only when the logger is not running.
+	 *
+	 * @param value The new value indicating whether to separate logs by days.
+	 *
+	 * @locking Tries to acquire m_lifecycleLock without waiting.
+	 *
+	 * @return False if the lock is busy or the running logger would need a setting change, true otherwise.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] bool SetDoSeparateDays(const bool value) noexcept
+	{
+		const Lock::Atomic::TryGuard lifecycleLock{ m_lifecycleLock };
+		if (!lifecycleLock.OwnsLock()) [[unlikely]] {
+			return false;
+		}
+
+		const auto current{ m_doSeparateDays.load(std::memory_order_acquire) };
+		if (current == value) {
+			return true;
+		}
+
+		if (m_isRunning.load(std::memory_order_acquire)) {
+			return false;
+		}
+
+		m_doSeparateDays.store(value, std::memory_order_release);
+		return true;
+	}
+
+	/**************************
+	 * @locking Is not required.
+	 *
+	 * @return The current logging level.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] Level GetLevel() const noexcept { return m_level.load(std::memory_order_acquire); }
+
+	/**************************
+	 * @brief Set the logging level. Works on started logger as well.
+	 *
+	 * @locking Is not required.
+	 *
+	 * @param value The new logging level to set.
+	 *
+	 * @return True if the logging level was updated or remained the same, false otherwise.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] bool SetLevel(const Level value) noexcept
+	{
+		if (value < Level::Error || value > Level::Protocol) [[unlikely]] {
+			return false;
+		}
+
+		const auto current{ m_level.load(std::memory_order_acquire) };
+		if (value != current) {
+			m_level.store(value, std::memory_order_release);
+		}
+
+		return true;
+	}
+
+	/**************************
+	 * @locking Is not required.
+	 *
+	 * @return True if logs are directed to the file, false otherwise.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] bool GetToFile() const noexcept { return m_toFile.load(std::memory_order_acquire); }
+
+	/**************************
+	 * @brief Set whether logs should be directed to the file. Works only when the logger is not running.
+	 *
+	 * @param value The new value indicating whether to direct logs to the file.
+	 *
+	 * @locking Tries to acquire m_lifecycleLock without waiting.
+	 *
+	 * @return False if the lock is busy or the running logger would need a setting change, true otherwise.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] bool SetToFile(const bool value) noexcept
+	{
+		const Lock::Atomic::TryGuard lifecycleLock{ m_lifecycleLock };
+		if (!lifecycleLock.OwnsLock()) [[unlikely]] {
+			return false;
+		}
+
+		const auto current{ m_toFile.load(std::memory_order_acquire) };
+		if (current == value) {
+			return true;
+		}
+
+		if (m_isRunning.load(std::memory_order_acquire)) {
+			return false;
+		}
+
+		m_toFile.store(value, std::memory_order_release);
+		return true;
+	}
+
+	/**************************
+	 * @locking Is not required.
+	 *
+	 * @return True if logs are directed to the console, false otherwise.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] bool GetToConsole() const noexcept
+	{
+		return m_toConsole.load(std::memory_order_acquire);
+	}
+
+	/**************************
+	 * @brief Set whether logs should be directed to the console. Works only when the logger is not running.
+	 *
+	 * @param value The new value indicating whether to direct logs to the console.
+	 *
+	 * @locking Tries to acquire m_lifecycleLock without waiting.
+	 *
+	 * @return False if the lock is busy or the running logger would need a setting change, true otherwise.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE [[nodiscard]] bool SetToConsole(const bool value) noexcept
+	{
+		const Lock::Atomic::TryGuard lifecycleLock{ m_lifecycleLock };
+		if (!lifecycleLock.OwnsLock()) [[unlikely]] {
+			return false;
+		}
+
+		const auto current{ m_toConsole.load(std::memory_order_acquire) };
+		if (current == value) {
+			return true;
+		}
+
+		if (m_isRunning.load(std::memory_order_acquire)) {
+			return false;
+		}
+
+		m_toConsole.store(value, std::memory_order_release);
+		return true;
+	}
+
+	/**************************
+	 * @brief Writes a line to std::cout and flushes it without adding a log prefix or writing to the file.
+	 *
+	 * @note Console output is available regardless of the logger state, level and console setting.
+	 *
+	 * @param message The text to print before the newline.
+	 *
+	 * @locking Holds m_directWriteLock for the entire line and flush.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE void WriteToConsole(const std::string_view message) noexcept
+	{
+		const Lock::Atomic::Guard _{ m_directWriteLock };
+		try {
+			std::cout << message << std::endl;
+			CheckConsole(m_exceptionsCounter);
+		}
+		catch (...) {
+			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+		}
+	}
+
+	/**************************
+	 * @brief Writes a log message to the specified destination based on the specified format string pattern and
+	 * arguments.
+	 *
+	 * @note The sole reader prints queued messages one slot at a time. Long messages can span multiple slots.
+	 * Direct messages bypass the queue and use the output lock.
+	 * @note If exception reporting encounters other exception during logging, it will be skipped.
+	 *
+	 * @tparam Destination The destination type for the log message.
+	 * @tparam Ts The types of the arguments for the log message pattern.
+	 *
+	 * @param level The log level of the message.
+	 * @param place The call site in Function(Line) format.
+	 * @param pattern The format string pattern for the log message.
+	 * @param args The arguments for the format string pattern.
+	 *
+	 * @locking Holds m_directWriteLock during direct output.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	template <bool Destination, typename... Ts>
+		requires(sizeof...(Ts) > 0)
+	FORCE_INLINE void Write(const Level level, const std::string_view place, const std::format_string<Ts...>& pattern,
+		Ts&&... args) noexcept
+	{
+		if constexpr (Destination == TO_BUFFER) {
+			m_buffers.Write(ReadAction::Undefined, level, place, pattern, std::forward<Ts>(args)...);
+			return;
+		}
+
+		const Lock::Atomic::Guard _{ m_directWriteLock };
+
+		try {
+			constexpr std::string_view prefixPattern{ "# {} {} {:>7} {} " };
+			const Timer timestamp{};
+			const bool toFile{ m_fd.is_open() && m_fd.good() };
+			if (toFile) {
+				std::format_to(std::ostream_iterator<char>(m_fd), prefixPattern, timestamp, EnumToLogString(level),
+					/*6 is max PID digits on x64 + 1*/ T_PTHREAD_ID, place);
+				std::format_to(std::ostream_iterator<char>(m_fd), pattern, std::forward<Ts>(args)...);
+				m_fd << ".\n";
+				CheckFile("write");
+			}
+
+			if (!toFile || m_toConsole.load(std::memory_order_acquire)) {
+				std::format_to(std::ostream_iterator<char>(std::cout), prefixPattern, timestamp, EnumToLogString(level),
+					/*6 is max PID digits on x64 + 1*/ T_PTHREAD_ID, place);
+				std::format_to(std::ostream_iterator<char>(std::cout), pattern, std::forward<Ts>(args)...);
+				std::cout << ".\n";
+				CheckConsole(m_exceptionsCounter);
+			}
+		}
+		catch (...) {
+			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+			const auto description{ CatchAnyException() };
+
+			try {
+				if (m_fd.is_open() && m_fd.good()) {
+					m_fd << description << ".\n";
+					CheckFile("write");
+				}
+				if (m_toConsole.load(std::memory_order_acquire) || !m_fd.is_open() || !m_fd.good()) {
+					std::cout << description << ".\n";
+					CheckConsole(m_suppressedExceptionsCounter);
+				}
+			}
+			catch (...) {
+				(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+				return;
+			}
+		}
+	}
+
+	/**************************
+	 * @brief Writes a complete log message to the specified destination.
+	 *
+	 * @note The sole reader prints queued messages one slot at a time. Long messages can span multiple slots.
+	 * Direct messages bypass the queue and use the output lock.
+	 * @note If exception reporting encounters other exception during logging, it will be skipped.
+	 *
+	 * @tparam Destination The destination type for the log message.
+	 *
+	 * @param level The log level of the message.
+	 * @param place The call site in Function(Line) format.
+	 * @param message The log message content.
+	 *
+	 * @locking Holds m_directWriteLock during direct output.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	template <bool Destination>
+	FORCE_INLINE void Write(const Level level, const std::string_view place, const std::string_view message) noexcept
+	{
+		if constexpr (Destination == TO_BUFFER) {
+			m_buffers.Write(ReadAction::Undefined, level, place, message);
+			return;
+		}
+
+		const Lock::Atomic::Guard _{ m_directWriteLock };
+
+		try {
+			constexpr std::string_view prefixPattern{ "# {} {} {:>7} {} " };
+			const Timer timestamp{};
+			const bool toFile{ m_fd.is_open() && m_fd.good() };
+			if (toFile) {
+				std::format_to(std::ostream_iterator<char>(m_fd), prefixPattern, timestamp, EnumToLogString(level),
+					/*6 is max PID digits on x64 + 1*/ T_PTHREAD_ID, place);
+				m_fd << message << ".\n";
+				CheckFile("write");
+			}
+
+			if (!toFile || m_toConsole.load(std::memory_order_acquire)) {
+				std::format_to(std::ostream_iterator<char>(std::cout), prefixPattern, timestamp, EnumToLogString(level),
+					/*6 is max PID digits on x64 + 1*/ T_PTHREAD_ID, place);
+				std::cout << message << ".\n";
+				CheckConsole(m_exceptionsCounter);
+			}
+		}
+		catch (...) {
+			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+			const auto description{ CatchAnyException() };
+
+			try {
+				if (m_fd.is_open() && m_fd.good()) {
+					m_fd << description << ".\n";
+					CheckFile("write");
+				}
+				if (m_toConsole.load(std::memory_order_acquire) || !m_fd.is_open() || !m_fd.good()) {
+					std::cout << description << ".\n";
+					CheckConsole(m_suppressedExceptionsCounter);
+				}
+			}
+			catch (...) {
+				(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+				return;
+			}
+		}
+	}
+
+private:
+	/**************************
+	 * @brief Counts a console write failure when the stream sets an error flag without throwing.
+	 *
+	 * @param counter The exceptions counter for a log record or the suppressed exceptions counter for an error report.
+	 *
+	 * @locking The caller holds m_directWriteLock.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE static void CheckConsole(std::atomic<uint64_t>& counter) noexcept
+	{
+		if (std::cout.fail()) [[unlikely]] {
+			(void)counter.fetch_add(1, std::memory_order_relaxed);
+		}
+	}
+
+	/**************************
+	 * @brief Counts file errors and reports them directly to the console when enabled.
+	 *
+	 * @note A failed report increments the suppressed exceptions counter.
+	 *
+	 * @param operation The file operation that just completed.
+	 *
+	 * @locking The caller holds m_directWriteLock.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE void CheckFile(const char* operation) noexcept
+	{
+		if (m_fd.fail()) [[unlikely]] {
+			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+			if (!m_toConsole.load(std::memory_order_acquire)) {
+				return;
+			}
+
+			try {
+				std::cout << EXCEPTION_BEGINNING << "File " << operation << " failed for \"" << m_name << "\".\n";
+				CheckConsole(m_suppressedExceptionsCounter);
+			}
+			catch (...) {
+				(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+	}
+
+	/**************************
+	 * @brief Closes an open stream and checks for errors while flushing pending data.
+	 *
+	 * @locking The caller holds m_directWriteLock.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE void CloseFile() noexcept
+	{
+		if (m_fd.is_open()) {
+			// Earlier failures were already reported. Check close independently.
+			m_fd.clear();
+			m_fd.close();
+			CheckFile("close");
+		}
+	}
+
+	/**************************
+	 * @brief Opens the next log file, keeping the previous stream on failure.
+	 *
+	 * @tparam Mode Whether the reader is switching files during logging or creating a new log file.
+	 *
+	 * @locking Acquires m_directWriteLock when switching streams and during direct error reporting.
+	 *
+	 * @return The opened file path on success, otherwise an empty string.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	template <bool Mode> FORCE_INLINE [[nodiscard]] std::string OpenFile() noexcept
+	{
+		try {
+			std::string path{ m_parentDirectory };
+			if constexpr (Mode == NEW) {
+				if (!IO::HasPath(std::string_view{ path })
+					&& !IO::CreateDir</*Mode=*/0755, /*Buffer=*/512>(std::string_view{ path })) {
+
+					(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+					Write<DIRECTLY>(Level::Warning, LOG_PLACE, "Logger cannot write logs to the directory: {}", path);
+					return {};
+				}
+			}
+
+			auto directoryPathSize{ path.size() };
+			std::format_to(std::back_inserter(path), "{}_{}.log", m_name, Timer{});
+			while ((directoryPathSize = path.find(' ', directoryPathSize)) != std::string::npos) {
+				path[directoryPathSize] = '_';
+			}
+
+			int32_t error{};
+			{
+				const Lock::Atomic::Guard _{ m_directWriteLock };
+				// Flush the old stream before lending its buffer to the next file.
+				if constexpr (Mode == ROTATE) {
+					if (m_fd.good()) {
+						m_fd.flush();
+						CheckFile("flush");
+					}
+				}
+
+				std::ofstream file;
+				file.rdbuf()->pubsetbuf(m_fileBuffer.data(), static_cast<std::streamsize>(FileBufferSize));
+				file.open(path, std::ios::app);
+				if (file.is_open()) {
+					if constexpr (Mode == ROTATE) {
+						CloseFile();
+					}
+
+					m_fd = std::move(file);
+					return path;
+				}
+
+				error = errno;
+			}
+
+			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+			Write<DIRECTLY>(Level::Error, LOG_PLACE, "Cannot open log file: \"{}\", errno: {}, error: \"{}\"", path,
+				error, std::strerror(error));
+		}
+		catch (...) {
+			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+			Write<DIRECTLY>(Level::Error, LOG_PLACE, "Logger cannot write logs to the directory. Exception: {}",
+				CatchAnyException());
+		}
+
+		return {};
+	}
+
+	/**************************
+	 * @brief Prints a queued record to the file and console if enabled.
+	 *
+	 * @note If exception reporting encounters other exception during logging, it will be skipped.
+	 *
+	 * @param message The log message content.
+	 *
+	 * @locking Holds m_directWriteLock for the entire record.
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE void Print(const std::string_view message) noexcept
+	{
+		const Lock::Atomic::Guard _{ m_directWriteLock };
+		const auto toConsole{ m_toConsole.load(std::memory_order_acquire) };
+		if (m_fd.is_open() && m_fd.good()) {
+			try {
+				m_fd << message << ".\n";
+				CheckFile("write");
+			}
+			catch (...) {
+				(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+				const auto exceptionDescription{ CatchAnyException() };
+
+				try {
+					if (toConsole) {
+						std::cout << EXCEPTION_BEGINNING << exceptionDescription << ".\n";
+						CheckConsole(m_suppressedExceptionsCounter);
+					}
+					m_fd << EXCEPTION_BEGINNING << exceptionDescription << ".\n";
+					CheckFile("write");
+				}
+				catch (...) {
+					(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+				}
+			}
+		}
+
+		if (toConsole) {
+			try {
+				std::cout << message << ".\n";
+				CheckConsole(m_exceptionsCounter);
+			}
+			catch (...) {
+				(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+				const auto exceptionDescription{ CatchAnyException() };
+
+				try {
+					if (m_fd.is_open() && m_fd.good()) {
+						m_fd << EXCEPTION_BEGINNING << exceptionDescription << ".\n";
+						CheckFile("write");
+					}
+					std::cout << EXCEPTION_BEGINNING << exceptionDescription << ".\n";
+					CheckConsole(m_suppressedExceptionsCounter);
+				}
+				catch (...) {
+					(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+				}
+			}
+		}
+	}
+
+	// Timer::Event::IHandler
+	/**************************
+	 * @brief Handles timer events for separating log files by days.
+	 *
+	 * @param event The timer event to handle.
+	 *
+	 * @locking Takes m_lifecycleLock only for the stopped logger warning. Rotation can race with Stop().
+	 *
+	 * @todo Add tests coverage.
+	 */
+	FORCE_INLINE void HandleEvent(const Timer::Event& event) final
+	{
+		if (event.GetId() == m_timerToSeparate.GetId()) [[likely]] {
+			if (!IsRunning()) [[unlikely]] {
+				const Lock::Atomic::Guard _{ m_lifecycleLock };
+				Write<DIRECTLY>(
+					Level::Warning, LOG_PLACE, "Separate days timer event is triggered but the logger is not running");
+				return;
+			}
+
+			m_buffers.Write(ReadAction::Rotate, Level::Debug, LOG_PLACE, std::string_view{ "Rotating log file" });
+			return;
+		}
+
+		if (!IsRunning()) {
+			Write<DIRECTLY>(Level::Warning, LOG_PLACE, "Unknown timer event with id {}", event.GetId());
+			return;
+		}
+
+		Write<TO_BUFFER>(Level::Warning, LOG_PLACE, "Unknown timer event with id {}", event.GetId());
+	}
+};
+
+constexpr inline uint64_t BUFFERS_COUNT{ 1024 };
+constexpr inline uint64_t BUFFER_SIZE{ 4096 };
+constexpr inline uint64_t BUFFER_ALIGN{ 4096 };
+constexpr inline uint64_t FILE_BUFFER_SIZE{ 64 * 1024 };
+
+inline Logger<BUFFERS_COUNT, BUFFER_SIZE, BUFFER_ALIGN, FILE_BUFFER_SIZE> logger{};
+
+/*---------------------------------------------------------------------------------
+Definitions
+---------------------------------------------------------------------------------*/
+
+/*---------------------------------------------------------------------------------
+Free
+---------------------------------------------------------------------------------*/
+
+FORCE_INLINE [[nodiscard]] std::string_view CatchAnyException() noexcept
+{
+	const std::exception_ptr exPtr{ std::current_exception() };
+	if (!exPtr) [[unlikely]] {
+		return "No active exception handled";
+	}
+
+	try {
+		std::rethrow_exception(exPtr);
+	}
+	catch (const std::exception& e) {
+		try {
+			return e.what();
+		}
+		catch (...) {
+			return "Cannot parse exception description";
+		}
+	}
+	catch (...) {
+		return "Unknown exception type";
+	}
+}
+
+[[nodiscard]] constexpr std::string_view EnumToString(const Level value) noexcept
+{
+	static_assert(U(Level::Max) == 6, "Absence of level enum transcription");
+
+	switch (value) {
+	case Level::Undefined:
+		return "Undefined";
+	case Level::Error:
+		return "Error";
+	case Level::Warning:
+		return "Warning";
+	case Level::Info:
+		return "Info";
+	case Level::Debug:
+		return "Debug";
+	case Level::Protocol:
+		return "Protocol";
+	case Level::Max:
+		return "Max";
+	default:
+		LOG_ERROR("Unknown log level enum: {}", U(value));
+		return "Unknown";
+	}
+}
+
+[[nodiscard]] constexpr std::string_view EnumToLogString(const Level value) noexcept
+{
+	static_assert(U(Level::Max) == 6, "Absence of level enum transcription");
+
+	switch (value) {
+	case Level::Undefined:
+		return "Undefined";
+	case Level::Error:
+		return "\033[0;31mERROR   \033[0m";
+	case Level::Warning:
+		return "\033[0;33mWARNING \033[0m";
+	case Level::Info:
+		return "INFO    ";
+	case Level::Debug:
+		return "DEBUG   ";
+	case Level::Protocol:
+		return "PROTOCOL";
+	case Level::Max:
+		return "";
+	default:
+		LOG_ERROR("Unknown logging level: {}", U(value));
+		return "UNKNOWN ";
+	}
+}
+
+FORCE_INLINE [[nodiscard]] bool IsLevelEnabled(const Level level) noexcept
+{
+	return level >= Level::Error && level <= logger.GetLevel();
+}
+
+template <typename... Ts>
+	requires(sizeof...(Ts) > 0)
+FORCE_INLINE void WriteLog(
+	const Level level, const std::string_view place, const std::format_string<Ts...>& pattern, Ts&&... args) noexcept
+{
+	logger.Write<TO_BUFFER>(level, place, pattern, std::forward<Ts>(args)...);
+}
+
+FORCE_INLINE void WriteLog(const Level level, const std::string_view place, const std::string_view message) noexcept
+{
+	logger.Write<TO_BUFFER>(level, place, message);
+}
+
+} // namespace Log
+
+} // namespace MSAPI
+
+template <typename T> FORCE_INLINE std::string _S(const T x)
+{
+#define suppress
+#pragma GCC diagnostic push
+// Because of std::to_string() has not declared for types less than int.
+#pragma GCC diagnostic ignored "-Wsign-promo"
+	if constexpr (MSAPI::is_integer_type<T>) {
+		return std::to_string(x);
+	}
+	else if constexpr (std::is_enum_v<T>) {
+		using S = std::underlying_type_t<T>;
+		return std::to_string(static_cast<S>(x));
+	}
+	else if constexpr (MSAPI::is_integer_type_ptr<T> || MSAPI::is_integer_type_const_ptr<T>) {
+		return std::to_string(*x);
+	}
+	else if constexpr (std::is_pointer_v<T> && std::is_enum_v<std::remove_pointer_t<T>>) {
+		using S = std::underlying_type_t<std::remove_pointer_t<T>>;
+		return std::to_string(static_cast<S>(*x));
+	}
+	else if constexpr (MSAPI::is_integer_type_optional<T>) {
+		return x.has_value() ? std::to_string(x.value()) : "";
+	}
+	else if constexpr (MSAPI::is_integer_type_optional_ptr<T> || MSAPI::is_integer_type_optional_const_ptr<T>) {
+		return x->has_value() ? std::to_string(x->value()) : "";
+	}
+	else if constexpr (std::is_same_v<T, float>) {
+		static_assert(
+			std::numeric_limits<float>::max_digits10 == 9, "std::numeric_limits<float>::max_digits10 is unexpected");
+		return std::format("{:.9f}", x);
+	}
+	else if constexpr (std::is_same_v<T, double>) {
+		static_assert(
+			std::numeric_limits<double>::max_digits10 == 17, "std::numeric_limits<double>::max_digits10 is unexpected");
+		return std::format("{:.17f}", x);
+	}
+	else if constexpr (std::is_same_v<T, long double>) {
+		static_assert(std::numeric_limits<long double>::max_digits10 == 21,
+			"std::numeric_limits<long double>::max_digits10 is unexpected");
+		return std::format("{:.21Lf}", x);
+	}
+	else if constexpr (std::is_pointer_v<T> && std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, float>) {
+		return std::format("{:.9f}", *x);
+	}
+	else if constexpr (std::is_pointer_v<T> && std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, double>) {
+		return std::format("{:.17f}", *x);
+	}
+	else if constexpr (std::is_pointer_v<T>
+		&& std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, long double>) {
+
+		return std::format("{:.21Lf}", *x);
+	}
+	else if constexpr (MSAPI::is_optional_v<T> && std::is_same_v<MSAPI::remove_optional_t<T>, float>) {
+		return x.has_value() ? std::format("{:.9f}", x.value()) : "";
+	}
+	else if constexpr (MSAPI::is_optional_v<T> && std::is_same_v<MSAPI::remove_optional_t<T>, double>) {
+		return x.has_value() ? std::format("{:.17f}", x.value()) : "";
+	}
+	else if constexpr (MSAPI::is_optional_v<T> && std::is_same_v<MSAPI::remove_optional_t<T>, long double>) {
+		return x.has_value() ? std::format("{:.21Lf}", x.value()) : "";
+	}
+	else if constexpr (std::is_pointer_v<T> && MSAPI::is_optional_v<std::remove_cv_t<std::remove_pointer_t<T>>>
+		&& std::is_same_v<MSAPI::remove_optional_t<std::remove_cv_t<std::remove_pointer_t<T>>>, float>) {
+
+		return x->has_value() ? std::format("{:.9f}", x->value()) : "";
+	}
+	else if constexpr (std::is_pointer_v<T> && MSAPI::is_optional_v<std::remove_cv_t<std::remove_pointer_t<T>>>
+		&& std::is_same_v<MSAPI::remove_optional_t<std::remove_cv_t<std::remove_pointer_t<T>>>, double>) {
+
+		return x->has_value() ? std::format("{:.17f}", x->value()) : "";
+	}
+	else if constexpr (std::is_pointer_v<T> && MSAPI::is_optional_v<std::remove_cv_t<std::remove_pointer_t<T>>>
+		&& std::is_same_v<MSAPI::remove_optional_t<std::remove_cv_t<std::remove_pointer_t<T>>>, long double>) {
+
+		return x->has_value() ? std::format("{:.21Lf}", x->value()) : "";
+	}
+	else if constexpr (std::is_same_v<T, bool>) {
+		return x ? "true" : "false";
+	}
+	else if constexpr (std::is_pointer_v<T> && std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, bool>) {
+		return *x ? "true" : "false";
+	}
+	else if constexpr (std::is_same_v<T, std::string>) {
+		return x;
+	}
+	else if constexpr (std::is_pointer_v<T>
+		&& std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, std::string>) {
+		return *x;
+	}
+	else if constexpr (std::is_same_v<T, MSAPI::Timer>) {
+		return x.ToString();
+	}
+	else if constexpr (std::is_same_v<T, MSAPI::Timer::Duration>) {
+		return x.ToString(MSAPI::Timer::Duration::Type::Nanoseconds);
+	}
+	else if constexpr (std::is_pointer_v<T>
+		&& std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, MSAPI::Timer>) {
+
+		return x->ToString();
+	}
+	else if constexpr (std::is_pointer_v<T>
+		&& std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, MSAPI::Timer::Duration>) {
+
+		return x->ToString(MSAPI::Timer::Duration::Type::Nanoseconds);
+	}
+	else {
+		static_assert(sizeof(T) + 1 == 0, "Unsupported type");
+	}
+#pragma GCC diagnostic pop
+#undef suppress
+}
+
+template <typename T>
+	requires MSAPI::is_integer_type_optional<T>
+struct std::formatter<T> {
+	auto parse(std::format_parse_context& ctx) { return ctx.begin(); }
+
+	template <typename FormatContext> auto format(const T& opt, FormatContext& ctx)
+	{
+		return opt.has_value() ? format_to(ctx.out(), "{}", opt.value()) : format_to(ctx.out(), "");
+	}
+};
+
+template <typename T>
+	requires MSAPI::is_integer_type_optional_ptr<T> || MSAPI::is_integer_type_optional_const_ptr<T>
+struct std::formatter<T> {
+	auto parse(std::format_parse_context& ctx) { return ctx.begin(); }
+
+	template <typename FormatContext> auto format(const T opt, FormatContext& ctx)
+	{
+		return opt->has_value() ? format_to(ctx.out(), "{}", opt->value()) : format_to(ctx.out(), "");
+	}
+};
+
+template <typename T>
+	requires MSAPI::is_float_type_optional<T>
+struct std::formatter<T> {
+	auto parse(std::format_parse_context& ctx) { return ctx.begin(); }
+
+	template <typename FormatContext> auto format(const T& opt, FormatContext& ctx) { return _S(opt); }
+};
+
+template <typename T>
+	requires MSAPI::is_float_type_optional_ptr<T> || MSAPI::is_float_type_optional_const_ptr<T>
+struct std::formatter<T> {
+	auto parse(std::format_parse_context& ctx) { return ctx.begin(); }
+
+	template <typename FormatContext> auto format(const T opt, FormatContext& ctx) { return _S(opt); }
+};
+
+#endif // MSAPI_LOG_INL

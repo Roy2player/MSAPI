@@ -34,17 +34,31 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[])
 	path.resize(512);
 	MSAPI::Helper::GetExecutableDir(path);
 	if (path.empty()) [[unlikely]] {
+		std::cerr << "Failed to get executable directory." << std::endl;
 		return 1;
 	}
-	path += "../";
+	path += "../logs/";
 
-	MSAPI::logger.SetParentPath(path);
-	MSAPI::logger.SetLevelSave(MSAPI::Log::Level::INFO);
-	MSAPI::logger.SetName("MSAPI Manager");
-	MSAPI::logger.SetToFile(true);
-	MSAPI::logger.SetToConsole(false);
-	MSAPI::logger.SetSeparateDays(true);
-	MSAPI::logger.Start();
+	if (!MSAPI::Log::logger.SetLevel(MSAPI::Log::Level::Info)) [[unlikely]] {
+		std::cerr << "Failed to set log level." << std::endl;
+		return 1;
+	}
+	if (!MSAPI::Log::logger.SetToFile(true)) [[unlikely]] {
+		std::cerr << "Failed to set log to file." << std::endl;
+		return 1;
+	}
+	if (!MSAPI::Log::logger.SetToConsole(false)) [[unlikely]] {
+		std::cerr << "Failed to set log to console." << std::endl;
+		return 1;
+	}
+	if (!MSAPI::Log::logger.SetDoSeparateDays(true)) [[unlikely]] {
+		std::cerr << "Failed to set separate days." << std::endl;
+		return 1;
+	}
+	if (!MSAPI::Log::logger.Start("Manager", path)) [[unlikely]] {
+		std::cerr << "Failed to start logger." << std::endl;
+		return 1;
+	}
 
 	Manager manager;
 	app = &manager;

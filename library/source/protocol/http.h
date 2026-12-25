@@ -26,7 +26,7 @@
 #ifndef MSAPI_PROTOCOL_HTTP_H
 #define MSAPI_PROTOCOL_HTTP_H
 
-#include "../help/log.h"
+#include "../help/log.inl"
 #include "../server/recvBuffer.inl"
 #include "webSocket.inl"
 #include <iostream>
@@ -95,7 +95,7 @@ FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(const StatusC
 	case StatusCode::Max:
 		return "Max";
 	default:
-		LOG_ERROR_NEW("Unknown HTTP status code: {}", U(code));
+		LOG_ERROR("Unknown HTTP status code: {}", U(code));
 		return "Unknown";
 	}
 }
@@ -648,13 +648,13 @@ public:
 			|| filename.find('\0') != std::string_view::npos || filename.find('\\') != std::string_view::npos)
 			[[unlikely]] {
 
-			LOG_WARNING_NEW("Invalid filename: {}", filename);
+			LOG_WARNING("Invalid filename: {}", filename);
 			return false;
 		}
 
 		if (filename.size() >= Capacity) [[unlikely]] {
 
-			LOG_WARNING_NEW("Filename exceeds buffer capacity: {}", filename);
+			LOG_WARNING("Filename exceeds buffer capacity: {}", filename);
 			return false;
 		}
 
@@ -669,7 +669,7 @@ public:
 				if (!candidate.Copy(path.Get()) || !candidate.Concatenate(filename) || !candidate.NullTerminate())
 					[[unlikely]] {
 
-					LOG_WARNING_NEW(
+					LOG_WARNING(
 						"Source path construction failed, path: \"{}\", filename: \"{}\"", path.Get(), filename);
 					return false;
 				}
@@ -677,7 +677,7 @@ public:
 				struct stat info { };
 				if (stat(candidate.GetBuffer(), &info) == 0 && S_ISREG(info.st_mode)) {
 					if (candidate.GetSize() >= Capacity) [[unlikely]] {
-						LOG_WARNING_NEW("Source path exceeds buffer capacity: \"{}\"", candidate.Get());
+						LOG_WARNING("Source path exceeds buffer capacity: \"{}\"", candidate.Get());
 						return false;
 					}
 
@@ -1173,7 +1173,7 @@ private:
 				recvBuffer.SetDataType(typeid(MSAPI::Protocol::WebSocket::Data).hash_code());                          \
 				return;                                                                                                \
 			}                                                                                                          \
-			LOG_PROTOCOL_NEW("Application is not running. {}", http.ToString());                                       \
+			LOG_PROTOCOL("Application is not running. {}", http.ToString());                                           \
 			return;                                                                                                    \
 		}                                                                                                              \
                                                                                                                        \
@@ -1184,7 +1184,7 @@ private:
 				recvBuffer.SetDataType(typeid(MSAPI::Protocol::WebSocket::Data).hash_code());                          \
 				return;                                                                                                \
 			}                                                                                                          \
-			LOG_PROTOCOL_NEW("Application is not running. {}", http.ToString());                                       \
+			LOG_PROTOCOL("Application is not running. {}", http.ToString());                                           \
 			return;                                                                                                    \
 		}                                                                                                              \
 	}                                                                                                                  \

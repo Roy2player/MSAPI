@@ -97,7 +97,7 @@ void Client::HandleBuffer(MSAPI::RecvBuffer& recvBuffer)
 {
 	MSAPI::DataHeader header{ recvBuffer.GetBuffer() };
 
-	LOG_ERROR("Unexpected buffer received: " + header.ToString());
+	LOG_ERROR("Unexpected buffer received: {}", header.ToString());
 	m_unhandledActions.IncrementActionsNumber();
 }
 
@@ -142,27 +142,27 @@ void Client::HandleModifyRequest(const std::map<uint64_t, std::variant<standardT
 
 void Client::HandleHello(const std::shared_ptr<MSAPI::Connection::Data>& connectionData)
 {
-	LOG_ERROR_NEW("Unexpected hello received from connection id: {}", connectionData->GetConnectionId());
+	LOG_ERROR("Unexpected hello received from connection id: {}", connectionData->GetConnectionId());
 	MSAPI::ActionsCounter::IncrementActionsNumber();
 }
 
 void Client::HandleMetadata(
 	const std::shared_ptr<MSAPI::Connection::Data>& connectionData, [[maybe_unused]] const std::string_view metadata)
 {
-	LOG_ERROR_NEW("Unexpected metadata received from connection id: {}", connectionData->GetConnectionId());
+	LOG_ERROR("Unexpected metadata received from connection id: {}", connectionData->GetConnectionId());
 	MSAPI::ActionsCounter::IncrementActionsNumber();
 }
 
 void Client::HandleParameters(const std::shared_ptr<MSAPI::Connection::Data>& connectionData,
 	[[maybe_unused]] const std::map<uint64_t, std::variant<standardTypes>>& parameters)
 {
-	LOG_ERROR_NEW("Unexpected parameters received from connection id: {}", connectionData->GetConnectionId());
+	LOG_ERROR("Unexpected parameters received from connection id: {}", connectionData->GetConnectionId());
 	MSAPI::ActionsCounter::IncrementActionsNumber();
 }
 
 void Client::HandleIncomeDisconnect(const std::shared_ptr<MSAPI::Connection::Data>& connectionData)
 {
-	LOG_PROTOCOL_NEW("connection id: {}", connectionData->GetConnectionId());
+	LOG_PROTOCOL("connection id: {}", connectionData->GetConnectionId());
 	MSAPI::ActionsCounter::IncrementActionsNumber();
 }
 

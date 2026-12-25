@@ -21,6 +21,9 @@
 
 #include "../../../../library/source/help/time.h"
 #include "../../../../library/source/test/test.inl"
+#include <array>
+#include <format>
+#include <string_view>
 #include <thread>
 
 namespace MSAPI {
@@ -65,6 +68,15 @@ FORCE_INLINE [[nodiscard]] bool Timer()
 		MSAPI::Timer timer{ std::chrono::time_point<std::chrono::system_clock, std::chrono::seconds>{
 			std::chrono::seconds{ 85945150 } } };
 		RETURN_IF_FALSE(t.Assert(timer.ToString(), "1972-09-21 17:39:10.000000000", "Timer to string №2"));
+	}
+	{
+		const MSAPI::Timer timer{ 1734727947, 123456789 };
+		RETURN_IF_FALSE(t.Assert(std::format("{}", timer), "2024-12-20 20:52:27.123456789", "Format timer"));
+
+		std::array<char, 10> buffer{};
+		const auto result{ std::format_to_n(buffer.data(), buffer.size(), "{}", timer) };
+		RETURN_IF_FALSE(t.Assert(std::string_view{ buffer.data(), result.out }, "2024-12-20", "Truncated timer"));
+		RETURN_IF_FALSE(t.Assert(result.size, 29, "Full timer size after truncation"));
 	}
 
 	{

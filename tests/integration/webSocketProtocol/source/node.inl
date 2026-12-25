@@ -58,7 +58,7 @@ public:
 
 		MSAPI_HANDLER_HTTP_PRESET;
 
-		LOG_ERROR_NEW("Unknown protocol: {}", header.ToString());
+		LOG_ERROR("Unknown protocol: {}", header.ToString());
 	}
 
 	// MSAPI::Protocol::HTTP::IHandler
@@ -80,7 +80,7 @@ public:
 			m_connectionDataToWebSocketData[connectionData].emplace_back(std::move(data));
 		} break;
 		default:
-			LOG_WARNING_NEW("Unexpected WebSocket opcode {}, connection id: {}", U(data.GetOpcode()),
+			LOG_WARNING("Unexpected WebSocket opcode {}, connection id: {}", U(data.GetOpcode()),
 				connectionData->GetConnectionId());
 			return;
 		}

@@ -46,7 +46,7 @@ See the [Building](#-building) section below for additional information.
 
 ### [Utility Modules](library/source/help/)
 
-- [**Log:**](library/source/help/log.h) Multiple log levels and console/file outputs.
+- [**Log:**](library/source/help/log.inl) Logging tool with broad flexibility and minimal overhead.
 - [**Time:**](library/source/help/time.h) Time utilities and event scheduling.
 - [**HTML:**](library/source/help/html.h) Parser module.
 - [**JSON:**](library/source/help/json.h) Parser and producer module.
