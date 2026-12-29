@@ -861,12 +861,74 @@ template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign>
 	requires(BuffersCount > 0)
 class Buffers {
 private:
-	static inline constexpr uint8_t ALLOCATED{ 1 << 0 };
-	static inline constexpr uint8_t RUNNING{ 1 << 1 };
+	/**************************
+	 * @brief Registers a writer and captures the queue flags in the same atomic operation.
+	 *
+	 * @concurrency No.
+	 */
+	class BusyWriterGuard {
+	private:
+		Buffers& m_buffers;
+		const uint64_t m_previousState;
 
+	public:
+		/**************************
+		 * @brief Counts the writer until its last part is published or the write is skipped.
+		 *
+		 * @param buffers Queue that must outlive the writer.
+		 *
+		 * @test Yes.
+		 */
+		FORCE_INLINE explicit BusyWriterGuard(Buffers& buffers) noexcept
+			: m_buffers{ buffers }
+			, m_previousState{ buffers.m_state.fetch_add(ONE_WRITER, std::memory_order_acquire) }
+		{
+		}
+
+		BusyWriterGuard(const BusyWriterGuard&) = delete;
+		BusyWriterGuard(BusyWriterGuard&&) = delete;
+		BusyWriterGuard& operator=(const BusyWriterGuard&) = delete;
+		BusyWriterGuard& operator=(BusyWriterGuard&&) = delete;
+
+		/**************************
+		 * @brief Wakes Stop() when the last writer leaves the closed queue.
+		 *
+		 * @test Yes.
+		 */
+		FORCE_INLINE ~BusyWriterGuard() noexcept
+		{
+			const auto state{ m_buffers.m_state.fetch_sub(ONE_WRITER, std::memory_order_release) };
+			if ((state & RUNNING) == 0 && (state & WRITERS_MASK) == ONE_WRITER) [[unlikely]] {
+				m_buffers.m_state.notify_one();
+			}
+		}
+
+		/**************************
+		 * @param action Action requested by the writer.
+		 *
+		 * @return True if the buffers were allocated and the queue was open or this is the final stop record.
+		 *
+		 * @test Yes.
+		 */
+		FORCE_INLINE [[nodiscard]] bool CanWrite(const ReadAction action) const noexcept
+		{
+			return (m_previousState & ALLOCATED) != 0
+				&& ((m_previousState & RUNNING) != 0 || action == ReadAction::Stop);
+		}
+	};
+
+private:
+	// Bits 0 and 1 retain the allocation and admission flags across writer count changes.
+	static inline constexpr uint64_t ALLOCATED{ 1 << 0 };
+	static inline constexpr uint64_t RUNNING{ 1 << 1 };
+	// Bits 2 through 63 count writers, including those waiting for a slot.
+	static inline constexpr uint64_t ONE_WRITER{ 1 << 2 };
+	static inline constexpr uint64_t WRITERS_MASK{ ~(ALLOCATED | RUNNING) };
+
+private:
 	CircleContainer<Buffer<BufferSize, BufferAlign>, BuffersCount> m_container;
 	CircleContainer<Buffer<BufferSize, BufferAlign>, BuffersCount>::Accessor m_accessor{ m_container };
-	std::atomic<uint8_t> m_state{};
+	std::atomic<uint64_t> m_state{};
 	std::atomic<uint64_t> m_skippedWritesCounter{};
 	std::atomic<uint64_t> m_exceptionsCounter{};
 	WaitStatistics m_writeWaitStatistics;
@@ -912,13 +974,15 @@ public:
 	}
 
 	/**************************
-	 * @brief Updates the reader state without changing the allocation flag.
+	 * @brief Enables buffered writes or closes the queue to new writers and waits for accepted messages.
 	 *
-	 * @param running Whether the reader accepts new records.
+	 * @param running Whether to accept new messages.
 	 *
-	 * @locking Is not required.
+	 * @pre Keep the reader running until all accepted writers finish.
 	 *
-	 * @todo Add tests coverage.
+	 * @locking The caller serializes changes to the running state.
+	 *
+	 * @test Yes.
 	 */
 	FORCE_INLINE void SetRunning(const bool running) noexcept
 	{
@@ -927,7 +991,21 @@ public:
 			return;
 		}
 
-		(void)m_state.fetch_and(static_cast<uint8_t>(~RUNNING), std::memory_order_release);
+		// Earlier registrations are counted here. Later writers observe RUNNING cleared by this operation.
+		auto state{ m_state.fetch_and(~RUNNING, std::memory_order_acq_rel) };
+
+		// Briefly spin for short writes, then sleep if a writer is preempted or waiting for a slot.
+		constexpr uint32_t spinCount{ 16 };
+		uint32_t spin{};
+		while ((state & WRITERS_MASK) != 0) {
+			if (spin < spinCount) {
+				++spin;
+			}
+			else {
+				m_state.wait(state, std::memory_order_relaxed);
+			}
+			state = m_state.load(std::memory_order_acquire);
+		}
 	}
 
 	/**************************
@@ -996,23 +1074,26 @@ public:
 	}
 
 	/**************************
-	 * @brief Skips and counts the write without reserving a slot unless the buffers are allocated and the reader
-	 * is running.
+	 * @brief Queues one complete message. Counts rejected writes without reserving a slot.
 	 *
-	 * @note A writer waits if the reader has yet to release its reserved slot.
+	 * @note Ordinary writes require allocated buffers and a running reader. A writer waits if the reader
+	 * has yet to release its reserved slot.
 	 *
 	 * @tparam Args Types of the checked message arguments.
 	 *
-	 * @param action Action to take after printing this record.
+	 * @param action Action to take after printing the last part.
 	 * @param args Arguments for Buffer::Write.
+	 *
+	 * @pre Only Logger::Stop() may post ReadAction::Stop, after SetRunning(false) returns.
 	 *
 	 * @locking Is not required.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	template <typename... Args> void Write(const ReadAction action, Args&&... args) noexcept
 	{
-		if (m_state.load(std::memory_order_acquire) != (ALLOCATED | RUNNING)) [[unlikely]] {
+		const BusyWriterGuard writer{ *this };
+		if (!writer.CanWrite(action)) [[unlikely]] {
 			m_skippedWritesCounter.fetch_add(1, std::memory_order_relaxed);
 			return;
 		}
@@ -1033,6 +1114,8 @@ inline constexpr bool DIRECTLY{};
  *
  * @attention
  * - Logging is not async-signal-safe. Use SignalHandler to dispatch signals on a dedicated thread.
+ * - The logger must outlive all potential writers. Stop it late in application shutdown. Continuous write
+ *   attempts can delay Stop() even when the logger skips them.
  * - Constructing the logger disables synchronization between C and C++ I/O buffers.
  * - By default logging to file is enabled and logging to console is disabled, the default logging level is Warning,
  * separate days is disabled.
@@ -1158,20 +1241,15 @@ public:
 	 * @note This call does not deallocate the allocated buffers.
 	 * @note The reader snapshots the counters before writing the final statistics at debug level. Errors while
 	 * printing the statistics, closing the file or flushing the console are counted after this snapshot.
-	 * @note With MSAPI_LOGGER_DIAGNOSTIC enabled, the stop operation will print diagnostic statistics about buffer
+	 * @note With MSAPI_LOGGER_DIAGNOSTIC enabled, the logger will print diagnostic statistics about buffer
 	 * waits into info level.
-	 * @note After Stop() returns, buffered writes are skipped and counted until the next successful Start(). Direct
-	 * output remains available.
-	 *
-	 * @pre Finish all outstanding writes and prevent new external writes until Stop() returns.
+	 * @note Stop() closes the queue to new writers and keeps the reader running until writers publish every
+	 * part of each accepted message. Later buffered writes are skipped and counted until the next successful Start().
+	 * Direct output remains available.
 	 *
 	 * @locking Holds m_lifecycleLock and takes m_directWriteLock for direct output, file closure and console flush.
 	 *
-	 * @todo Prevent writers that already checked RUNNING from reserving a slot after the stop marker.
-	 * They can block indefinitely or leave unread records for the next run.
-	 * @todo Finish all parts of an accepted message before the reader exits. The stop marker can currently
-	 * fall between two parts of the same message.
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE void Stop() noexcept
 	{
@@ -1186,23 +1264,29 @@ public:
 			m_timerToSeparate.Stop();
 		}
 
-		m_buffers.Write(MSAPI_LOGGER_DIAGNOSTIC ? ReadAction::Undefined : ReadAction::Stop, Level::Debug, LOG_PLACE,
-			std::string_view{ "Logger is stopping" });
+		constexpr std::string_view stopping{ "Logger is stopping" };
 		if constexpr (MSAPI_LOGGER_DIAGNOSTIC) {
-			constexpr std::format_string<uint64_t, uint64_t, uint64_t, uint64_t> pattern{
+			// The diagnostic record carries the stop marker, so the announcement is an ordinary write.
+			m_buffers.Write(ReadAction::Undefined, Level::Debug, LOG_PLACE, stopping);
+		}
+
+		m_buffers.SetRunning(false);
+		if constexpr (MSAPI_LOGGER_DIAGNOSTIC) {
+			const auto& writeWaits{ m_buffers.GetWriteWaitStatistics() };
+			m_buffers.Write(ReadAction::Stop, Level::Info, LOG_PLACE,
 				"Diagnostic statistics:\n{{"
 				"\n\tBuffers write beginning waiting counter     : {}"
 				"\n\tBuffers write beginning waiting nanoseconds : {}"
 				"\n\tBuffers read beginning waiting counter      : {}"
 				"\n\tBuffers read beginning waiting nanoseconds  : {}"
-				"\n}}"
-			};
-			const auto& writeWaits{ m_buffers.GetWriteWaitStatistics() };
-			m_buffers.Write(ReadAction::Stop, Level::Info, LOG_PLACE, pattern, writeWaits.GetCounter(),
-				writeWaits.GetNanoseconds(), m_readWaitStatistics.GetCounter(), m_readWaitStatistics.GetNanoseconds());
+				"\n}}",
+				writeWaits.GetCounter(), writeWaits.GetNanoseconds(), m_readWaitStatistics.GetCounter(),
+				m_readWaitStatistics.GetNanoseconds());
+		}
+		else {
+			m_buffers.Write(ReadAction::Stop, Level::Debug, LOG_PLACE, stopping);
 		}
 
-		m_buffers.SetRunning(false);
 		m_thread.join();
 		const Lock::Atomic::Guard _{ m_directWriteLock };
 		// DIRECTLY also prints the final statistics to std::cout when the file is unavailable.
