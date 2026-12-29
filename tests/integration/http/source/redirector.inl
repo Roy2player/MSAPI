@@ -240,7 +240,7 @@ FORCE_INLINE [[nodiscard]] std::array<uint16_t, 3> FindRedirectPorts() noexcept
 		sockets[index] = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
 		if (sockets[index] == -1) [[unlikely]] {
 			const auto error{ errno };
-			LOG_ERROR("Port fixture socket failed, errno: {}, error: \"{}\"", error, std::strerror(error));
+			LOG_ERROR("Port fixture socket failed. Error №{}: {}", error, std::strerror(error));
 			isValid = false;
 			break;
 		}
@@ -253,7 +253,7 @@ FORCE_INLINE [[nodiscard]] std::array<uint16_t, 3> FindRedirectPorts() noexcept
 			|| getsockname(sockets[index], reinterpret_cast<sockaddr*>(&address), &length) != 0) [[unlikely]] {
 
 			const auto error{ errno };
-			LOG_ERROR("Port fixture bind failed, errno: {}, error: \"{}\"", error, std::strerror(error));
+			LOG_ERROR("Port fixture bind failed. Error №{}: {}", error, std::strerror(error));
 			isValid = false;
 			break;
 		}
