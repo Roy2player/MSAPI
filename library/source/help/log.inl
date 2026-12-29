@@ -200,12 +200,13 @@ template <typename T, uint64_t Size>
 class CircleContainer {
 public:
 	/**************************
-	 * @brief Dynamic pointer inside circle container.
+	 * @brief Reserves positions in the ring and derives a separate ticket sequence for each slot.
+	 *
+	 * @note Positions wrap modulo 2^64. If Size does not divide 2^64, the last lap is partial.
+	 * Each slot's last reservation hands off to ticket zero, even when the same slot occurs twice in a row.
+	 * A reservation must finish before the same position is issued again after a full counter cycle.
 	 *
 	 * @concurrency Yes.
-	 *
-	 * @todo Handle counter wraparound. A writer can wait forever if its ticket wraps to zero while the slot's
-	 * read counter still holds a larger value.
 	 */
 	class Accessor {
 	private:
@@ -241,7 +242,7 @@ public:
 		/**************************
 		 * @locking Is not required.
 		 *
-		 * @return The number of positions reserved through this accessor.
+		 * @return The number of positions reserved through this accessor modulo 2^64.
 		 *
 		 * @test Yes.
 		 */
@@ -265,7 +266,23 @@ public:
 		 *
 		 * @tparam Synced Whether to reserve the position atomically.
 		 *
-		 * @param ticket Receives the number of earlier reservations for this element.
+		 * @param ticket Receives the slot's ticket in the current position cycle.
+		 *
+		 * @locking Same as GetCurrent<Synced>(ticket, nextTicket).
+		 *
+		 * @return The element at the reserved position.
+		 *
+		 * @test Yes.
+		 */
+		template <bool Synced> FORCE_INLINE [[nodiscard]] T& GetCurrent(uint64_t& ticket) noexcept;
+
+		/**************************
+		 * @brief Reserves a position and computes the handoff to the next writer of the same slot.
+		 *
+		 * @tparam Synced Whether to reserve the position atomically.
+		 *
+		 * @param ticket Receives the ticket required to write to this slot.
+		 * @param nextTicket Receives the ticket to publish after writing.
 		 *
 		 * @locking SYNCED supports concurrent reservations. UNSYNCED requires external synchronization with
 		 * all other reservations on this accessor.
@@ -274,7 +291,11 @@ public:
 		 *
 		 * @test Yes.
 		 */
-		template <bool Synced> FORCE_INLINE [[nodiscard]] T& GetCurrent(uint64_t& ticket) noexcept;
+		template <bool Synced>
+		FORCE_INLINE [[nodiscard]] T& GetCurrent(uint64_t& ticket, uint64_t& nextTicket) noexcept;
+
+		// Seed both accessors near the position limit in the rollover test.
+		friend bool MSAPI::Test::Unit::Logger(const std::string& path);
 	};
 
 private:
@@ -362,11 +383,11 @@ enum class ReadAction : uint8_t { Undefined, Rotate, Stop, Max };
 FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(ReadAction value) noexcept;
 
 /**************************
- * @brief Buffer storage with write->read concurrency synchronization and write FIFO ordering.
+ * @brief Stores one record and hands the slot from a writer to the sole reader and then to the next writer.
  *
- * @note The ring assigns each writer a ticket for its slot. Only the reader releases slots for reuse.
- * - Read condition is number of writes is greater than taken read index - "Buffer contains data to be read";
- * - Write condition is number of reads is equal to taken write ticket - "Buffer is empty and that is my turn to write".
+ * @note A writer waits until m_turn matches its ticket, then publishes the next ticket in m_writesCounter.
+ * A record is ready when the published ticket differs from m_turn, even when that ticket is zero.
+ * Only the reader advances m_turn to the published ticket after consuming the record.
  *
  * @tparam BufferSize Size of the buffer in bytes.
  * @tparam BufferAlign Power-of-two alignment in bytes that divides BufferSize.
@@ -382,20 +403,19 @@ public:
 	 * @brief Gives the sole reader exclusive access to a published record until the guard releases the slot.
 	 *
 	 * @note Acquiring the write counter observes the payload. The next writer to the same buffer waits
-	 * for the read counter increment in the destructor.
+	 * for the destructor to release its ticket.
 	 *
 	 * @concurrency Yes.
 	 */
 	class ReadGuard {
 	private:
 		Buffer& m_buffer;
+		uint64_t m_nextTicket{};
 
 	public:
 		/**************************
 		 * @brief Begins a read operation by waiting until there is data available to read.
 		 *
-		 * @note Read condition is number of writes is greater than taken read index - "Buffer contains data to be
-		 * read".
 		 * @note With MSAPI_LOGGER_DIAGNOSTIC enabled, the read operation will track waiting time and count unique
 		 * reads.
 		 *
@@ -409,7 +429,7 @@ public:
 		FORCE_INLINE explicit ReadGuard(Buffer& buffer, WaitStatistics& waits) noexcept;
 
 		/**************************
-		 * @brief Ends a read operation by incrementing the read counter and notifying waiting writers.
+		 * @brief Releases the published ticket and notifies waiting writers.
 		 *
 		 * @locking Is not required.
 		 *
@@ -427,35 +447,36 @@ private:
 	/**************************
 	 * @brief Gives one writer exclusive access to a slot until the guard publishes the record.
 	 *
-	 * @note Only one ticket matches the read counter. The reader advances it after consuming the record.
+	 * @note Only the writer whose ticket matches m_turn may write to this slot.
 	 *
 	 * @concurrency Yes.
 	 */
 	class WriteGuard {
 	private:
 		Buffer& m_buffer;
+		const uint64_t m_nextTicket;
 
 	public:
 		/**************************
 		 * @brief Begins a write operation by waiting until it is this write ticket's turn.
 		 *
-		 * @note Write condition is number of reads is equal to taken write ticket - "Buffer is empty and that is my
-		 * turn to write".
 		 * @note With MSAPI_LOGGER_DIAGNOSTIC enabled, the write operation will track waiting time and count unique
 		 * waits.
 		 *
 		 * @param buffer Slot to publish when the guard leaves scope.
 		 * @param ticket The write ticket number indicating the order of this write operation.
+		 * @param nextTicket Ticket to publish when the guard leaves scope.
 		 * @param waits Write wait statistics for this queue.
 		 *
 		 * @locking Is not required.
 		 *
 		 * @test Yes.
 		 */
-		FORCE_INLINE explicit WriteGuard(Buffer& buffer, uint64_t ticket, WaitStatistics& waits) noexcept;
+		FORCE_INLINE explicit WriteGuard(
+			Buffer& buffer, uint64_t ticket, uint64_t nextTicket, WaitStatistics& waits) noexcept;
 
 		/**************************
-		 * @brief Ends a write operation by incrementing the write counter and notifying waiting readers.
+		 * @brief Publishes the next ticket and notifies the reader.
 		 *
 		 * @locking Is not required.
 		 *
@@ -472,7 +493,7 @@ private:
 private:
 	uint64_t m_size{};
 	char* m_buffer{};
-	std::atomic<uint64_t> m_readsCounter{};
+	std::atomic<uint64_t> m_turn{};
 	std::atomic<uint64_t> m_writesCounter{};
 	ReadAction m_action{};
 
@@ -545,7 +566,7 @@ public:
 	/**************************
 	 * @locking Is not required.
 	 *
-	 * @return The number of records published in this slot.
+	 * @return The number of records published in this slot modulo its ticket cycle.
 	 *
 	 * @test Yes.
 	 */
@@ -562,6 +583,7 @@ public:
 	 *
 	 * @param accessor Source of subsequent slots and tickets.
 	 * @param ticket Writer's ticket for this slot.
+	 * @param nextTicket Ticket to publish for the next writer to this slot.
 	 * @param waits Write wait statistics for this queue.
 	 * @param exceptionsCounter Formatting exceptions across all slots in this queue.
 	 * @param action Action to take after printing the last part.
@@ -577,7 +599,7 @@ public:
 	 * @test Yes.
 	 */
 	template <typename Accessor, typename... Ts>
-	FORCE_INLINE void Write(Accessor& accessor, uint64_t ticket, WaitStatistics& waits,
+	FORCE_INLINE void Write(Accessor& accessor, uint64_t ticket, uint64_t nextTicket, WaitStatistics& waits,
 		std::atomic<uint64_t>& exceptionsCounter, ReadAction action, Level level, std::string_view place,
 		const std::conditional_t<sizeof...(Ts) == 0, std::string_view, std::format_string<Ts...>>& message,
 		Ts&&... args) noexcept;
@@ -608,6 +630,9 @@ private:
 	 * @test Yes.
 	 */
 	FORCE_INLINE void WriteException(std::atomic<uint64_t>& exceptionsCounter, std::string_view description) noexcept;
+
+	// Initialize an empty slot at its last ticket in the rollover test.
+	friend bool MSAPI::Test::Unit::Logger(const std::string& path);
 };
 
 /**************************
@@ -616,7 +641,7 @@ private:
  * @note Writers share a ticket sequence. They register in 16 groups so that unrelated threads can update
  * different cache lines when entering and leaving Write(). Threads whose IDs map to the same group share
  * a counter safely. The group count limits the space used for counters and the work Stop() does to check them.
- * The reader waits on individual slots. Only stop statistics sum the per-slot write counters.
+ * The reader waits on individual slots. After draining, the producer position counts all published records.
  *
  * @see SetRunning() for how shutdown accounts for writers that race with queue closure.
  *
@@ -774,7 +799,8 @@ public:
 	/**************************
 	 * @locking Is not required.
 	 *
-	 * @return Total published records.
+	 * @return Reserved records modulo 2^64, including writes still in progress. After the writers drain,
+	 * this is the number of published records. Individual slot counters can wrap at different positions.
 	 *
 	 * @test Yes.
 	 */
@@ -835,6 +861,9 @@ public:
 	 * @test Yes.
 	 */
 	template <typename... Args> inline void Write(ReadAction action, Args&&... args) noexcept;
+
+	// Access the producer position before starting the rollover test.
+	friend bool MSAPI::Test::Unit::Logger(const std::string& path);
 };
 
 inline constexpr bool TO_BUFFER{ true };
@@ -1304,6 +1333,16 @@ template <typename T, uint64_t Size>
 template <bool Synced>
 FORCE_INLINE [[nodiscard]] T& CircleContainer<T, Size>::Accessor::GetCurrent(uint64_t& ticket) noexcept
 {
+	uint64_t nextTicket{};
+	return GetCurrent<Synced>(ticket, nextTicket);
+}
+
+template <typename T, uint64_t Size>
+	requires(Size > 0)
+template <bool Synced>
+FORCE_INLINE [[nodiscard]] T& CircleContainer<T, Size>::Accessor::GetCurrent(
+	uint64_t& ticket, uint64_t& nextTicket) noexcept
+{
 	uint64_t position{};
 	if constexpr (Synced) {
 		position = m_counter.fetch_add(1, std::memory_order_relaxed);
@@ -1314,6 +1353,8 @@ FORCE_INLINE [[nodiscard]] T& CircleContainer<T, Size>::Accessor::GetCurrent(uin
 	}
 
 	ticket = position / Size;
+	// Wrap before dividing. For each slot's last position the sum wraps into [0, Size), giving ticket zero.
+	nextTicket = (position + Size) / Size;
 	return m_elements[position % Size];
 }
 
@@ -1348,14 +1389,14 @@ template <uint64_t BufferSize, uint64_t BufferAlign>
 FORCE_INLINE Buffer<BufferSize, BufferAlign>::ReadGuard::ReadGuard(Buffer& buffer, WaitStatistics& waits) noexcept
 	: m_buffer{ buffer }
 {
-	const auto targetWritesIndex{ m_buffer.m_readsCounter.load(std::memory_order_acquire) };
+	const auto turn{ m_buffer.m_turn.load(std::memory_order_acquire) };
 
 	if constexpr (MSAPI_LOGGER_DIAGNOSTIC) {
 		const Timer timestamp{};
 		bool waited{};
 		while (true) {
-			const auto writesCounter{ m_buffer.m_writesCounter.load(std::memory_order_acquire) };
-			if (writesCounter > targetWritesIndex) [[likely]] {
+			m_nextTicket = m_buffer.m_writesCounter.load(std::memory_order_acquire);
+			if (m_nextTicket != turn) [[likely]] {
 				if (waited) {
 					waits.Record(timestamp);
 				}
@@ -1363,17 +1404,17 @@ FORCE_INLINE Buffer<BufferSize, BufferAlign>::ReadGuard::ReadGuard(Buffer& buffe
 			}
 
 			waited = true;
-			m_buffer.m_writesCounter.wait(writesCounter, std::memory_order_acquire);
+			m_buffer.m_writesCounter.wait(turn, std::memory_order_acquire);
 		}
 	}
 	else {
 		while (true) {
-			const auto writesCounter{ m_buffer.m_writesCounter.load(std::memory_order_acquire) };
-			if (writesCounter > targetWritesIndex) [[likely]] {
+			m_nextTicket = m_buffer.m_writesCounter.load(std::memory_order_acquire);
+			if (m_nextTicket != turn) [[likely]] {
 				return;
 			}
 
-			m_buffer.m_writesCounter.wait(writesCounter, std::memory_order_acquire);
+			m_buffer.m_writesCounter.wait(turn, std::memory_order_acquire);
 		}
 	}
 }
@@ -1383,8 +1424,8 @@ template <uint64_t BufferSize, uint64_t BufferAlign>
 		&& BufferSize % BufferAlign == 0)
 FORCE_INLINE Buffer<BufferSize, BufferAlign>::ReadGuard::~ReadGuard() noexcept
 {
-	(void)m_buffer.m_readsCounter.fetch_add(1, std::memory_order_release);
-	m_buffer.m_readsCounter.notify_all();
+	m_buffer.m_turn.store(m_nextTicket, std::memory_order_release);
+	m_buffer.m_turn.notify_all();
 }
 
 /*---------------------------------------------------------------------------------
@@ -1393,17 +1434,18 @@ Buffer::WriteGuard
 
 template <uint64_t BufferSize, uint64_t BufferAlign>
 	requires(BufferSize > 0 && BufferSize % 8 == 0 && BufferAlign > 0 && ((BufferAlign & (BufferAlign - 1)) == 0)
-		&& BufferSize % BufferAlign == 0)
+				&& BufferSize % BufferAlign == 0)
 FORCE_INLINE Buffer<BufferSize, BufferAlign>::WriteGuard::WriteGuard(
-	Buffer& buffer, const uint64_t ticket, WaitStatistics& waits) noexcept
+	Buffer& buffer, const uint64_t ticket, const uint64_t nextTicket, WaitStatistics& waits) noexcept
 	: m_buffer{ buffer }
+	, m_nextTicket{ nextTicket }
 {
 	if constexpr (MSAPI_LOGGER_DIAGNOSTIC) {
 		const Timer timestamp{};
 		bool waited{};
 
 		while (true) {
-			const auto turn{ m_buffer.m_readsCounter.load(std::memory_order_acquire) };
+			const auto turn{ m_buffer.m_turn.load(std::memory_order_acquire) };
 			if (turn == ticket) [[likely]] {
 				if (waited) {
 					waits.Record(timestamp);
@@ -1412,17 +1454,17 @@ FORCE_INLINE Buffer<BufferSize, BufferAlign>::WriteGuard::WriteGuard(
 			}
 
 			waited = true;
-			m_buffer.m_readsCounter.wait(turn, std::memory_order_acquire);
+			m_buffer.m_turn.wait(turn, std::memory_order_acquire);
 		}
 	}
 	else {
 		while (true) {
-			const auto turn{ m_buffer.m_readsCounter.load(std::memory_order_acquire) };
+			const auto turn{ m_buffer.m_turn.load(std::memory_order_acquire) };
 			if (turn == ticket) [[likely]] {
 				return;
 			}
 
-			m_buffer.m_readsCounter.wait(turn, std::memory_order_acquire);
+			m_buffer.m_turn.wait(turn, std::memory_order_acquire);
 		}
 	}
 }
@@ -1432,7 +1474,7 @@ template <uint64_t BufferSize, uint64_t BufferAlign>
 		&& BufferSize % BufferAlign == 0)
 FORCE_INLINE Buffer<BufferSize, BufferAlign>::WriteGuard::~WriteGuard() noexcept
 {
-	(void)m_buffer.m_writesCounter.fetch_add(1, std::memory_order_release);
+	m_buffer.m_writesCounter.store(m_nextTicket, std::memory_order_release);
 	m_buffer.m_writesCounter.notify_one();
 }
 
@@ -1499,7 +1541,7 @@ template <uint64_t BufferSize, uint64_t BufferAlign>
 	requires(BufferSize > 0 && BufferSize % 8 == 0 && BufferAlign > 0 && ((BufferAlign & (BufferAlign - 1)) == 0)
 		&& BufferSize % BufferAlign == 0)
 template <typename Accessor, typename... Ts>
-FORCE_INLINE void Buffer<BufferSize, BufferAlign>::Write(Accessor& accessor, const uint64_t ticket,
+FORCE_INLINE void Buffer<BufferSize, BufferAlign>::Write(Accessor& accessor, uint64_t ticket, uint64_t nextTicket,
 	WaitStatistics& waits, std::atomic<uint64_t>& exceptionsCounter, const ReadAction action, const Level level,
 	const std::string_view place,
 	const std::conditional_t<sizeof...(Ts) == 0, std::string_view, std::format_string<Ts...>>& message,
@@ -1510,7 +1552,7 @@ FORCE_INLINE void Buffer<BufferSize, BufferAlign>::Write(Accessor& accessor, con
 	std::string_view remaining;
 	uint64_t prefixSize{};
 	{
-		const WriteGuard _{ *this, ticket, waits };
+		const WriteGuard _{ *this, ticket, nextTicket, waits };
 		m_action = action;
 		try {
 			const auto prefix{ std::format_to_n(m_buffer, BufferSize, "# {} {} {:>7} {} ", Timer{},
@@ -1570,9 +1612,8 @@ FORCE_INLINE void Buffer<BufferSize, BufferAlign>::Write(Accessor& accessor, con
 
 	const auto capacity{ BufferSize - prefixSize };
 	while (!remaining.empty()) {
-		uint64_t nextTicket{};
-		auto& next{ accessor.template GetCurrent<SYNCED>(nextTicket) };
-		const WriteGuard _{ next, nextTicket, waits };
+		auto& next{ accessor.template GetCurrent<SYNCED>(ticket, nextTicket) };
+		const WriteGuard _{ next, ticket, nextTicket, waits };
 		const auto size{ GetPartSize(remaining, capacity) };
 		if (size == 0) [[unlikely]] {
 			next.m_action = action;
@@ -1721,12 +1762,7 @@ template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign>
 	requires(BuffersCount > 0)
 FORCE_INLINE [[nodiscard]] uint64_t Buffers<BuffersCount, BufferSize, BufferAlign>::GetWritesCounter() const noexcept
 {
-	uint64_t total{};
-	for (const auto& buffer : m_accessor.GetElements()) {
-		total += buffer.GetWritesCounter();
-	}
-
-	return total;
+	return m_accessor.GetCounter();
 }
 
 template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign>
@@ -1773,8 +1809,10 @@ inline void Buffers<BuffersCount, BufferSize, BufferAlign>::Write(const ReadActi
 	}
 
 	uint64_t ticket{};
-	auto& buffer{ m_accessor.template GetCurrent<SYNCED>(ticket) };
-	buffer.Write(m_accessor, ticket, m_writeWaitStatistics, m_exceptionsCounter, action, std::forward<Args>(args)...);
+	uint64_t nextTicket{};
+	auto& buffer{ m_accessor.template GetCurrent<SYNCED>(ticket, nextTicket) };
+	buffer.Write(m_accessor, ticket, nextTicket, m_writeWaitStatistics, m_exceptionsCounter, action,
+		std::forward<Args>(args)...);
 }
 
 /*---------------------------------------------------------------------------------

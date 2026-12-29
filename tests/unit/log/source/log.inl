@@ -17,7 +17,7 @@
  *
  * @brief Unit tests for the logger and its circular queue.
  *
- * 1. Closing a full ring waits for the remaining parts of an accepted message.
+ * 1. Closing a full ring waits for the remaining parts of an accepted message across counter wraparound.
  * 2. The logger protects its settings, drains concurrent writers on stop and restarts with a clean queue.
  * 3. The logger drains both destinations on destruction.
  * 4. Logging macros evaluate arguments only for enabled levels.
@@ -30,6 +30,7 @@
  * 11. Accessing ring storage preserves tickets and partially allocated rings release their buffers.
  * 12. Wait statistics accumulate counts and nanoseconds across calls.
  * 13. Only the daily timer rotates the file, after the reader prints the rotation record.
+ * 14. The last lap hands each slot to ticket zero, including rings with a partial last lap.
  */
 
 #ifndef MSAPI_UNIT_TEST_LOG_INL
@@ -41,6 +42,7 @@
 #include <barrier>
 #include <chrono>
 #include <filesystem>
+#include <limits>
 #include <semaphore>
 #include <sstream>
 #include <stdexcept>
@@ -106,13 +108,30 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 		return readFile(*file);
 	} };
 
-	// 1. Hold the first part while closing the queue. Only the last part carries the rotation action.
+	// Reproduce a drained queue just before its final reservation for each slot.
+	const auto seedLastLap{ []<uint64_t Count>(Log::Buffers<Count, 128, 64>& buffers, auto& reader) noexcept {
+		constexpr auto last{ std::numeric_limits<uint64_t>::max() };
+		constexpr auto first{ last - (Count - 1) };
+		// Friend access. No reader or writer has started yet.
+		buffers.m_accessor.m_counter.store(first, std::memory_order_relaxed);
+		reader.m_counter.store(first, std::memory_order_relaxed);
+		for (uint64_t index{}; index < Count; ++index) {
+			auto& slot{ reader.GetElements()[index] };
+			// Friend access. Count the previous visits to this slot independently of the handoff formula.
+			const auto ticket{ (last - index) / Count };
+			slot.m_turn.store(ticket, std::memory_order_relaxed);
+			slot.m_writesCounter.store(ticket, std::memory_order_relaxed);
+		}
+	} };
+
+	// 1. Hold the first part while closing the queue. The next part must reuse the slot with ticket zero.
 	{
 		using Slot = Log::Buffer<128, 64>;
 		Log::Buffers<1, 128, 64> buffers;
 		Log::CircleContainer<Slot, 1>::Accessor reader{ buffers.GetContainer() };
 		Log::WaitStatistics waits;
 		RETURN_IF_FALSE(t.Assert(buffers.Allocate(), true, "Allocate a single slot"));
+		seedLastLap(buffers, reader);
 		buffers.SetRunning(true);
 
 		std::binary_semaphore closing{ 0 };
@@ -127,7 +146,7 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 		while (true) {
 			auto& slot{ reader.GetCurrent<Log::UNSYNCED>() };
 			const Slot::ReadGuard guard{ slot, waits };
-			if (reader.GetCounter() == 1) {
+			if (reader.GetCounter() == 0) {
 				closer = std::jthread{ [&buffers, &closing, &closed]() {
 					closing.release();
 					buffers.SetRunning(false);
@@ -294,7 +313,7 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 			uint64_t ticket{};
 			auto& slot{ reader.GetCurrent<Log::UNSYNCED>(ticket) };
 			// A missing record must fail the assertion instead of blocking the only thread.
-			if (slot.GetWritesCounter() <= ticket) {
+			if (slot.GetWritesCounter() == ticket) {
 				return {};
 			}
 			const Slot::ReadGuard guard{ slot, waits };
@@ -564,11 +583,13 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 		RETURN_IF_FALSE(t.Assert(writer.GetCounter(), 0U, "Accessing the storage reserves no tickets"));
 
 		uint64_t ticket{};
-		auto& slot{ writer.GetCurrent<Log::SYNCED>(ticket) };
+		uint64_t nextTicket{};
+		auto& slot{ writer.GetCurrent<Log::SYNCED>(ticket, nextTicket) };
 		RETURN_IF_FALSE(t.Assert(&slot == &slots.front() && ticket == 0, true, "First ticket owns the first slot"));
 		Log::WaitStatistics waits;
 		std::atomic<uint64_t> errors{};
-		slot.Write(writer, ticket, waits, errors, Log::ReadAction::Undefined, Log::Level::Info, "slot", "payload");
+		slot.Write(
+			writer, ticket, nextTicket, waits, errors, Log::ReadAction::Undefined, Log::Level::Info, "slot", "payload");
 		RETURN_IF_FALSE(t.Assert(slot.GetWritesCounter(), 1U, "The slot publishes its first record"));
 		const Slot::ReadGuard guard{ slot, waits };
 		RETURN_IF_FALSE(t.Assert(reinterpret_cast<uintptr_t>(slot.GetBuffer()) % 64, 0U, "Slot storage is aligned"));
@@ -627,6 +648,35 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 		RETURN_IF_FALSE(t.Assert(console.view().contains("logger is not running"), true, "Reject a late rotation"));
 		RETURN_IF_FALSE(t.Assert(console.view().contains("Unknown timer event with id"), true, "Warn after shutdown"));
 	}
+
+	// 14. With three slots UINT64_MAX and zero both select slot zero. With four slots the last lap is full.
+	const auto checkWrap{ [&t, &seedLastLap]<uint64_t Count>() {
+		using SlotT = Log::Buffer<128, 64>;
+		Log::Buffers<Count, 128, 64> buffers;
+		typename Log::CircleContainer<SlotT, Count>::Accessor reader{ buffers.GetContainer() };
+		Log::WaitStatistics waits;
+		RETURN_IF_FALSE(t.Assert(buffers.Allocate(), true, "Allocate the rollover ring"));
+		seedLastLap(buffers, reader);
+		buffers.SetRunning(true);
+
+		for (uint64_t index{}; index < 2 * Count; ++index) {
+			const auto position{ reader.GetCounter() };
+			const auto payload{ std::to_string(position) };
+			buffers.Write(Log::ReadAction::Undefined, Log::Level::Info, "wrap", std::string_view{ payload });
+			auto& slot{ reader.template GetCurrent<Log::UNSYNCED>() };
+			RETURN_IF_FALSE(t.Assert(slot.GetWritesCounter(), index / Count, "Publish zero, then one on reuse"));
+			RETURN_IF_FALSE(t.Assert(buffers.GetWritesCounter(), position + 1, "Count reservations across rollover"));
+			const typename SlotT::ReadGuard guard{ slot, waits };
+			RETURN_IF_FALSE(t.Assert(std::string_view{ slot.GetBuffer(), slot.GetSize() }.ends_with(" wrap " + payload),
+				true, "Read the expected record in FIFO order"));
+		}
+		buffers.SetRunning(false);
+		RETURN_IF_FALSE(t.Assert(reader.GetCounter(), Count, "The reader completed one lap after rollover"));
+		RETURN_IF_FALSE(t.Assert(buffers.GetWritesCounter(), reader.GetCounter(), "Drained counters agree"));
+		return true;
+	} };
+	RETURN_IF_FALSE(checkWrap.template operator()<3>());
+	RETURN_IF_FALSE(checkWrap.template operator()<4>());
 
 	return t.Passed<bool>();
 }
