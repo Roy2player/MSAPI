@@ -1322,7 +1322,6 @@ public:
 	 *
 	 * @return True if the reader started, false otherwise.
 	 *
-	 * @todo Check the rotation timer's Start() result and report when daily rotation was requested but failed to start.
 	 * @todo Add tests coverage.
 	 */
 	template <typename NameType>
@@ -1421,8 +1420,10 @@ public:
 		m_isRunning.wait(false, std::memory_order_acquire);
 
 		if (!path.empty() && m_doSeparateDays.load(std::memory_order_acquire) && !m_timerToSeparate.IsRunning()) {
-			m_timerToSeparate.Start(Timer::GetSecondsToTomorrow(), static_cast<time_t>(SECONDS_IN_DAY),
-				/*instantCall=*/false);
+			if (!m_timerToSeparate.Start(Timer::GetSecondsToTomorrow(), static_cast<time_t>(SECONDS_IN_DAY),
+					/*instantCall=*/false)) [[unlikely]] {
+				Write<TO_BUFFER>(Level::Warning, LOG_PLACE, "Separate days timer event is failed to start");
+			}
 		}
 
 		Write<TO_BUFFER>(Level::Debug, LOG_PLACE,
