@@ -115,8 +115,10 @@ public:
 		 * @brief Construct a new Event object with unique identifier, interrupt if handler is nullptr.
 		 *
 		 * @param handler Handler object which implements IHandler interface.
+		 *
+		 * @test Yes.
 		 */
-		Event(IHandler* handler);
+		Event(IHandler* handler) noexcept;
 
 		/**************************
 		 * @brief Call Stop() function inside if event is running.
@@ -134,18 +136,23 @@ public:
 		int64_t GetId() const;
 
 		/**************************
-		 * @brief Start event.
+		 * @brief Starts the timer, stopping a previous run first.
 		 *
-		 * @param timeToCall Time to call function in UTC+0.
-		 * @param timeToRepeatCall Time to repeat call function.
-		 * @param instantCall Call function immediately after start.
+		 * @note Exceptions from the immediate callback are logged before any new timer is created.
+		 * Later callbacks run on separate threads and must handle their own exceptions.
 		 *
-		 * @return True if event started, false if event was not started or data is nullptr.
+		 * @param timeToCall Delay in seconds before the first scheduled call.
+		 * @param timeToRepeatCall Interval in seconds between calls, or zero for a single call.
+		 * @param instantCall Invoke the callback synchronously before creating the timer.
+		 *
+		 * @return True on success, false if setup fails or the immediate callback throws.
+		 *
+		 * @test Yes.
 		 *
 		 * @todo Delete the timer if timer_settime() fails after timer_create() succeeds. The destructor only
 		 * stops running timers.
 		 */
-		bool Start(time_t timeToCall, time_t timeToRepeatCall, bool instantCall);
+		bool Start(time_t timeToCall, time_t timeToRepeatCall, bool instantCall) noexcept;
 
 		/**************************
 		 * @brief Stop event if it's running.
@@ -156,8 +163,10 @@ public:
 
 		/**************************
 		 * @return Event running state.
+		 *
+		 * @test Yes.
 		 */
-		bool IsRunning() const;
+		bool IsRunning() const noexcept;
 
 		/**************************
 		 * @return Event repeat state.
@@ -793,9 +802,13 @@ public:
 	static Timer GetToday();
 
 	/**************************
-	 * @return Number of seconds to tomorrow UTC+0.
+	 * @locking Is not required.
+	 *
+	 * @return Seconds until the next midnight in UTC+0, rounded up to a whole second.
+	 *
+	 * @test Yes.
 	 */
-	static uint32_t GetSecondsToTomorrow();
+	static uint32_t GetSecondsToTomorrow() noexcept;
 
 	/**************************
 	 * @return Number of milliseconds to tomorrow UTC+0.

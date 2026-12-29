@@ -162,10 +162,10 @@ class TestRunner {
 	static currentUTC = (new Date).getTimezoneOffset() / 60 * -1;
 	static UTC = TestRunner.currentUTC >= 0 ? `+${TestRunner.currentUTC}` : `${TestRunner.currentUTC}`;
 	/**************************
-	 * @param year UTC year.
-	 * @param month UTC month, from 1 to 12.
-	 * @param day UTC day of the month.
-	 * @param utcHour UTC hour.
+	 * @param year Year in UTC+0.
+	 * @param month Month in UTC+0, from 1 to 12.
+	 * @param day Day of the month in UTC+0.
+	 * @param utcHour Hour in UTC+0.
 	 *
 	 * @return Two-digit local hour for the supplied instant.
 	 *

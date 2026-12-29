@@ -54,6 +54,7 @@ else ifeq ($(MSAPI_BUILD_PROFILE),Release)
         -O3 -DNDEBUG -march=native -flto=auto \
         -funroll-loops -finline-functions -fomit-frame-pointer
     PROFILE_LINK_FLAGS := -O3 -DNDEBUG -flto=auto
+    EXECUTABLE_FLAGS := -static
 else
     $(error MSAPI_BUILD_PROFILE must be Fast, Debug or Release)
 endif
@@ -79,7 +80,7 @@ LINK_FLAGS := -static-libstdc++ -static-libgcc $(PROFILE_LINK_FLAGS) -Werror $(L
 # Make tracks file timestamps, so use a separate cache for each compiler and flag combination.
 COMPILER := $(shell command -v $(firstword $(CXX)))
 COMPILER_VERSION := $(shell $(CXX) --version | head -n 1)
-CONFIG := $(CXX) $(COMPILER) $(COMPILER_VERSION) $(COMPILE_FLAGS) $(LINK_FLAGS) $(LDLIBS)
+CONFIG := $(CXX) $(COMPILER) $(COMPILER_VERSION) $(COMPILE_FLAGS) $(LINK_FLAGS) $(EXECUTABLE_FLAGS) $(LDLIBS)
 CONFIG_ID := $(shell \
     printf '%s' $(call ShellQuote,$(CONFIG)) | sha256sum | cut -c1-16)
 

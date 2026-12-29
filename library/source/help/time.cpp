@@ -58,7 +58,7 @@ Timer::Event::Event(std::function<void(int*)> callback, int* data)
 	m_sev.sigev_value.sival_ptr = static_cast<void*>(&m_data);
 }
 
-Timer::Event::Event(Timer::Event::IHandler* handler)
+Timer::Event::Event(Timer::Event::IHandler* const handler) noexcept
 	: m_handler{ handler }
 {
 	if (m_handler == nullptr) {
@@ -97,8 +97,8 @@ int64_t Timer::Event::GetId() const { return m_uid; }
 	}                                                                                                                  \
 	m_isRunning = false;
 
-bool Timer::Event::Start(const time_t timeToCall, const time_t timeToRepeatCall, const bool instantCall)
-{
+bool Timer::Event::Start(const time_t timeToCall, const time_t timeToRepeatCall, const bool instantCall) noexcept
+try {
 	if (std::get<2>(m_data) != nullptr) {
 
 #define TMP_MSAPI_TIMER_EVENT_START_BEGIN                                                                              \
@@ -165,6 +165,10 @@ bool Timer::Event::Start(const time_t timeToCall, const time_t timeToRepeatCall,
 	LOG_ERROR("Timer event starting is interrupted as it is created with error, id: {}", m_uid);
 	return false;
 }
+catch (...) {
+	LOG_ERROR("Failed to start timer event, id: {}, exception: \"{}\"", m_uid, Log::CatchAnyException());
+	return false;
+}
 
 void Timer::Event::Stop()
 {
@@ -177,7 +181,7 @@ void Timer::Event::Stop()
 
 #undef TMP_MSAPI_TIMER_EVENT_STOP
 
-bool Timer::Event::IsRunning() const { return m_isRunning; }
+bool Timer::Event::IsRunning() const noexcept { return m_isRunning; }
 
 bool Timer::Event::IsRepeat() const { return m_timeToRepeatCall != 0; }
 
@@ -602,9 +606,11 @@ Timer Timer::GetToday()
 		todayDate.year, todayDate.month, todayDate.day, /*hour=*/0, /*minute=*/0, /*second=*/0, /*nanosecond=*/0);
 }
 
-uint32_t Timer::GetSecondsToTomorrow()
+uint32_t Timer::GetSecondsToTomorrow() noexcept
 {
-	return static_cast<uint32_t>(SECONDS_IN_DAY + Timer::GetToday().GetSeconds() - Timer{}.GetSeconds());
+	const auto now{ std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()) };
+	const auto tomorrow{ std::chrono::floor<std::chrono::days>(now) + std::chrono::days{ 1 } };
+	return static_cast<uint32_t>((tomorrow - now).count());
 }
 
 uint32_t Timer::GetMillisecondsToTomorrow()

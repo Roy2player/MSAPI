@@ -28,6 +28,7 @@
 #include <iostream>
 #include <iterator>
 #include <optional>
+#include <pthread.h>
 #include <sstream>
 #include <string.h>
 #include <string>
@@ -838,6 +839,8 @@ inline constexpr bool DIRECTLY{};
  * - The logger preserves code point boundaries when splitting valid UTF-8. It does not validate the input
  *   or keep grapheme clusters together.
  *
+ * @note Logger methods contain exceptions from formatting and output. Exceptions raised while evaluating
+ * arguments before the call remain the caller's responsibility.
  * @note LOG_* macros filter by level before evaluating their arguments. For work performed solely to build
  * a message outside the macro, use IsLevelEnabled() with the same level. Write() bypasses level filtering.
  * @note Before the first Start() and after Stop() returns, the logger skips and counts TO_BUFFER writes until the
@@ -858,9 +861,9 @@ inline constexpr bool DIRECTLY{};
  * @note Includes five logging levels: PROTOCOL, DEBUG, INFO, WARNING, and ERROR - from high to low priority. Higher
  * level includes all lower levels. Log entry pattern is: "# YYYY-MM-DD HH:MM:SS.NNNNNNNNN {:<8 Level} {:>7 Pthread id}
  * Function(Line) Message.\n"
- * @note At midnight UTC the daily timer queues a rotation record. The reader switches files in FIFO order
- * without stopping the logger. If opening the next file fails, the reader keeps writing to the current file.
- * A failed write or flush suspends file output until a successful rotation or restart. The logger counts
+ * @note At midnight UTC+0, the daily timer queues a rotation record. The reader switches files in FIFO order
+ * without stopping the logger. If opening the next file fails, the reader keeps the current file if still usable.
+ * A failed write or flush closes the file until a successful rotation or restart. The logger counts
  * directory creation and file open failures even when the reader starts successfully. It reports these failures
  * through DIRECTLY. It reports write, flush and close errors to std::cout only when console output is enabled.
  * @note Console write failures count as exceptions even when std::cout does not throw. Failures while reporting
@@ -895,13 +898,14 @@ private:
 	Buffers<BuffersCount, BufferSize, BufferAlign> m_buffers;
 	CircleContainer<Buffer<BufferSize, BufferAlign>, BuffersCount>::Accessor m_accessor{ m_buffers.GetContainer() };
 	WaitStatistics m_readWaitStatistics;
-	std::thread m_thread;
+	pthread_t m_thread{};
 	std::string m_name;
 	std::string m_parentDirectory;
 	Timer::Event m_timerToSeparate{ this };
 	// The storage must outlive the stream that borrows it.
 	std::array<char, FileBufferSize> m_fileBuffer;
-	std::ofstream m_fd;
+	// OpenFile constructs the stream inside its exception handler. Only a usable stream stays engaged.
+	std::optional<std::ofstream> m_fd;
 	mutable Lock::Atomic m_directWriteLock;
 	mutable Lock::Atomic m_lifecycleLock;
 	std::atomic<bool> m_isRunning{};
@@ -912,8 +916,7 @@ private:
 
 public:
 	/**************************
-	 * @brief Constructs the logger with calling std::ios_base::sync_with_stdio(false) which disables synchronization
-	 * between C and C++ I/O buffers.
+	 * @brief Requests independent C and C++ I/O buffers. Counts initialization failures without using the console.
 	 *
 	 * @locking Is not required.
 	 *
@@ -942,7 +945,8 @@ public:
 	 * @brief Stops the logger if it is running. Prints final statistics about writes and reads from buffers on
 	 * successful stop.
 	 *
-	 * @note This call does not deallocate the allocated buffers.
+	 * @note This call does not deallocate the allocated buffers. A call from the reader itself is rejected.
+	 * If joining fails, Stop() waits for the reader to finish using the logger before returning.
 	 * @note The reader snapshots the counters before writing the final statistics at debug level. Errors while
 	 * printing the statistics, closing the file or flushing the console are counted after this snapshot.
 	 * @note Stop() closes the queue and keeps the reader running while it waits for each writer group.
@@ -954,7 +958,8 @@ public:
 	 *
 	 * @see Buffers::SetRunning() for how writers synchronize with shutdown.
 	 *
-	 * @locking Holds m_lifecycleLock and takes m_directWriteLock for direct output, file closure and console flush.
+	 * @locking Holds m_lifecycleLock until the reader closes its output and exits. Direct writes take
+	 * m_directWriteLock.
 	 *
 	 * @test Yes.
 	 */
@@ -963,7 +968,8 @@ public:
 	/**************************
 	 * @brief Starts the logger in own pthread if it is not started yet.
 	 *
-	 * @note On starting the logger it will attempt to allocate buffers.
+	 * @note Buffer allocation or reader creation failure prevents startup. Failure to open the file or
+	 * start the rotation timer leaves the reader running.
 	 * @note File path is: "{parentDirectory}/{name}_{YYYY-MM-DD_HH:MM:SS.NNNNNNNNN}.log"
 	 *
 	 * @tparam NameType Universal reference string type for name.
@@ -1140,28 +1146,40 @@ public:
 
 private:
 	/**************************
+	 * @brief Reads messages from buffers in the loop. Drains the queue through the stop record, prints statistics,
+	 * closes the file and flushes the console.
+	 *
+	 * @note Each output operation handles its own errors so a failed record cannot stop the reader.
+	 *
+	 * @locking Takes m_directWriteLock for output and file closure.
+	 *
+	 * @test Yes.
+	 */
+	FORCE_INLINE void ReadLoop() noexcept;
+
+	/**************************
 	 * @brief Counts a console write failure when the stream sets an error flag without throwing.
 	 *
 	 * @param counter The exceptions counter for a log record or the suppressed exceptions counter for an error report.
 	 *
 	 * @locking The caller holds m_directWriteLock.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE static void CheckConsole(std::atomic<uint64_t>& counter) noexcept;
 
 	/**************************
-	 * @brief Counts file errors and reports them directly to the console when enabled.
+	 * @brief Closes the failed stream, counts the failure and reports it to the console when enabled.
 	 *
 	 * @note A failed report increments the suppressed exceptions counter.
 	 *
-	 * @param operation The file operation that just completed.
+	 * @param operation The file operation that failed.
 	 *
 	 * @locking The caller holds m_directWriteLock.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
-	FORCE_INLINE void CheckFile(const char* operation) noexcept;
+	FORCE_INLINE void HandleFileFailure(const char* operation) noexcept;
 
 	/**************************
 	 * @brief Closes an open stream and checks for errors while flushing pending data.
@@ -1173,7 +1191,7 @@ private:
 	FORCE_INLINE void CloseFile() noexcept;
 
 	/**************************
-	 * @brief Opens the next log file, keeping the previous stream on failure.
+	 * @brief Opens the next log file and keeps the previous stream if it flushed successfully and opening fails.
 	 *
 	 * @tparam Mode Whether the reader is switching files during logging or creating a new log file.
 	 *
@@ -1208,7 +1226,7 @@ private:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE void HandleEvent(const Timer::Event& event) final;
+	FORCE_INLINE void HandleEvent(const Timer::Event& event) noexcept final;
 };
 
 constexpr inline uint64_t BUFFERS_COUNT{ 1024 };
@@ -1742,7 +1760,13 @@ template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint
 	requires(FileBufferSize > 0)
 FORCE_INLINE Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::Logger() noexcept
 {
-	std::ios_base::sync_with_stdio(false);
+	try {
+		std::ios_base::sync_with_stdio(false);
+	}
+	catch (...) {
+		// The console itself may be unavailable during initialization.
+		(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+	}
 }
 
 template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
@@ -1766,8 +1790,20 @@ FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>:
 		return;
 	}
 
-	if (m_timerToSeparate.IsRunning()) {
-		m_timerToSeparate.Stop();
+	if (pthread_equal(m_thread, pthread_self())) [[unlikely]] {
+		// A console callback on the reader cannot join itself or take the output lock again.
+		(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+		return;
+	}
+
+	try {
+		if (m_timerToSeparate.IsRunning()) {
+			m_timerToSeparate.Stop();
+		}
+	}
+	catch (...) {
+		(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+		Write<DIRECTLY>(Level::Error, LOG_PLACE, CatchAnyException());
 	}
 
 	constexpr std::string_view stopping{ "Logger is stopping" };
@@ -1795,22 +1831,16 @@ FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>:
 		m_buffers.Write(ReadAction::Stop, Level::Debug, LOG_PLACE, stopping);
 	}
 
-	m_thread.join();
-	const Lock::Atomic::Guard _{ m_directWriteLock };
-	// DIRECTLY also prints the final statistics to std::cout when the file is unavailable.
-	const bool flushConsole{ m_toConsole.load(std::memory_order_acquire) || !m_fd.is_open() || !m_fd.good() };
-	CloseFile();
-	if (flushConsole && std::cout.good()) {
-		try {
-			std::cout.flush();
-			CheckConsole(m_exceptionsCounter);
+	// A failed std::thread::join() would leave a joinable thread whose destructor terminates the process.
+	if (const auto error{ pthread_join(m_thread, nullptr) }; error != 0) [[unlikely]] {
+		(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+		// The reader's final release store protects its last access to the logger even if joining fails.
+		while (m_isRunning.load(std::memory_order_acquire)) {
+			std::this_thread::yield();
 		}
-		catch (...) {
-			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-		}
-	}
 
-	m_isRunning.store(false, std::memory_order_release);
+		Write<DIRECTLY>(Level::Error, LOG_PLACE, "pthread_join failed. Error №{}: {}", error, std::strerror(error));
+	}
 }
 
 template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
@@ -1861,48 +1891,24 @@ FORCE_INLINE [[nodiscard]] bool Logger<BuffersCount, BufferSize, BufferAlign, Fi
 			path = OpenFile<NEW>();
 		}
 
-		m_thread = std::thread{ [this]() {
-			m_buffers.SetRunning(true);
-			m_isRunning.store(true, std::memory_order_release);
-			m_isRunning.notify_one();
-
-			while (true) {
-				ReadAction action{};
-				{
-					auto& current{ m_accessor.template GetCurrent<UNSYNCED>() };
-					const typename std::decay_t<decltype(current)>::ReadGuard reader{ current, m_readWaitStatistics };
-					// ReadGuard owns the slot. Only the output streams need synchronization with DIRECTLY.
-					Print(std::string_view{ current.GetBuffer(), current.GetSize() });
-					action = current.GetAction();
-				}
-
-				if (action != ReadAction::Undefined) [[unlikely]] {
-					if (action == ReadAction::Stop) {
-						break;
-					}
-
-					(void)OpenFile<ROTATE>();
-				}
-			}
-
-			Write<DIRECTLY>(Level::Debug, LOG_PLACE,
-				"Logger is stopped, statistics:\n{{"
-				"\n\tWrites counter                : {}"
-				"\n\tReads counter                 : {}"
-				"\n\tSkipped writes counter        : {}"
-				"\n\tExceptions counter            : {}"
-				"\n\tSuppressed exceptions counter : {}"
-				"\n\tBuffers exceptions counter    : {}"
-				"\n}}",
-				m_buffers.GetWritesCounter(), m_accessor.GetCounter(), m_buffers.GetSkippedWritesCounter(),
-				m_exceptionsCounter.load(std::memory_order_acquire),
-				m_suppressedExceptionsCounter.load(std::memory_order_acquire), m_buffers.GetExceptionsCounter());
+		const auto reader{ [](void* data) noexcept -> void* {
+			static_cast<Logger*>(data)->ReadLoop();
+			return nullptr;
 		} };
+
+		if (const auto error{ pthread_create(&m_thread, nullptr, reader, this) }; error != 0) [[unlikely]] {
+			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+			Write<DIRECTLY>(
+				Level::Error, LOG_PLACE, "pthread_create failed. Error №{}: {}", error, std::strerror(error));
+			const Lock::Atomic::Guard _{ m_directWriteLock };
+			CloseFile();
+			return false;
+		}
 	}
 	catch (...) {
 		(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
 		Write<DIRECTLY>(Level::Error, LOG_PLACE, CatchAnyException());
-		const Lock::Atomic::Guard lock{ m_directWriteLock };
+		const Lock::Atomic::Guard _{ m_directWriteLock };
 		CloseFile();
 		return false;
 	}
@@ -1913,7 +1919,7 @@ FORCE_INLINE [[nodiscard]] bool Logger<BuffersCount, BufferSize, BufferAlign, Fi
 	if (!path.empty() && m_doSeparateDays.load(std::memory_order_acquire) && !m_timerToSeparate.IsRunning()) {
 		if (!m_timerToSeparate.Start(Timer::GetSecondsToTomorrow(), static_cast<time_t>(SECONDS_IN_DAY),
 				/*instantCall=*/false)) [[unlikely]] {
-			Write<TO_BUFFER>(Level::Warning, LOG_PLACE, "Separate days timer event is failed to start");
+			Write<TO_BUFFER>(Level::Warning, LOG_PLACE, "Failed to start the daily log rotation timer");
 		}
 	}
 
@@ -2093,16 +2099,19 @@ FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>:
 
 	const Lock::Atomic::Guard _{ m_directWriteLock };
 
+	const bool toFile{ m_fd.has_value() };
 	try {
 		constexpr std::string_view prefixPattern{ "# {} {} {:>7} {} " };
 		const Timer timestamp{};
-		const bool toFile{ m_fd.is_open() && m_fd.good() };
 		if (toFile) {
-			std::format_to(std::ostream_iterator<char>(m_fd), prefixPattern, timestamp, EnumToLogString(level),
+			auto& file{ m_fd.value() };
+			std::format_to(std::ostream_iterator<char>(file), prefixPattern, timestamp, EnumToLogString(level),
 				/*6 is max PID digits on x64 + 1*/ T_PTHREAD_ID, place);
-			std::format_to(std::ostream_iterator<char>(m_fd), pattern, std::forward<Ts>(args)...);
-			m_fd << ".\n";
-			CheckFile("write");
+			std::format_to(std::ostream_iterator<char>(file), pattern, std::forward<Ts>(args)...);
+			file << ".\n";
+			if (file.fail()) [[unlikely]] {
+				HandleFileFailure("write");
+			}
 		}
 
 		if (!toFile || m_toConsole.load(std::memory_order_acquire)) {
@@ -2118,11 +2127,14 @@ FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>:
 		const auto description{ CatchAnyException() };
 
 		try {
-			if (m_fd.is_open() && m_fd.good()) {
-				m_fd << description << ".\n";
-				CheckFile("write");
+			if (toFile) {
+				auto& file{ m_fd.value() };
+				file << description << ".\n";
+				if (file.fail()) {
+					HandleFileFailure("write");
+				}
 			}
-			if (m_toConsole.load(std::memory_order_acquire) || !m_fd.is_open() || !m_fd.good()) {
+			if (m_toConsole.load(std::memory_order_acquire) || !toFile) {
 				std::cout << description << ".\n";
 				CheckConsole(m_suppressedExceptionsCounter);
 			}
@@ -2147,15 +2159,18 @@ FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>:
 
 	const Lock::Atomic::Guard _{ m_directWriteLock };
 
+	const bool toFile{ m_fd.has_value() };
 	try {
 		constexpr std::string_view prefixPattern{ "# {} {} {:>7} {} " };
 		const Timer timestamp{};
-		const bool toFile{ m_fd.is_open() && m_fd.good() };
 		if (toFile) {
-			std::format_to(std::ostream_iterator<char>(m_fd), prefixPattern, timestamp, EnumToLogString(level),
+			auto& file{ m_fd.value() };
+			std::format_to(std::ostream_iterator<char>(file), prefixPattern, timestamp, EnumToLogString(level),
 				/*6 is max PID digits on x64 + 1*/ T_PTHREAD_ID, place);
-			m_fd << message << ".\n";
-			CheckFile("write");
+			file << message << ".\n";
+			if (file.fail()) [[unlikely]] {
+				HandleFileFailure("write");
+			}
 		}
 
 		if (!toFile || m_toConsole.load(std::memory_order_acquire)) {
@@ -2170,11 +2185,14 @@ FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>:
 		const auto description{ CatchAnyException() };
 
 		try {
-			if (m_fd.is_open() && m_fd.good()) {
-				m_fd << description << ".\n";
-				CheckFile("write");
+			if (toFile) {
+				auto& file{ m_fd.value() };
+				file << description << ".\n";
+				if (file.fail()) {
+					HandleFileFailure("write");
+				}
 			}
-			if (m_toConsole.load(std::memory_order_acquire) || !m_fd.is_open() || !m_fd.good()) {
+			if (m_toConsole.load(std::memory_order_acquire) || !toFile) {
 				std::cout << description << ".\n";
 				CheckConsole(m_suppressedExceptionsCounter);
 			}
@@ -2184,6 +2202,66 @@ FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>:
 			return;
 		}
 	}
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::ReadLoop() noexcept
+{
+	m_buffers.SetRunning(true);
+	m_isRunning.store(true, std::memory_order_release);
+	m_isRunning.notify_one();
+
+	while (true) {
+		ReadAction action{};
+		{
+			auto& current{ m_accessor.template GetCurrent<UNSYNCED>() };
+			const typename std::decay_t<decltype(current)>::ReadGuard reader{ current, m_readWaitStatistics };
+			// ReadGuard owns the slot. Only the output streams need synchronization with DIRECTLY.
+			Print(std::string_view{ current.GetBuffer(), current.GetSize() });
+			action = current.GetAction();
+		}
+
+		if (action != ReadAction::Undefined) [[unlikely]] {
+			if (action == ReadAction::Stop) {
+				break;
+			}
+
+			(void)OpenFile<ROTATE>();
+		}
+	}
+
+	Write<DIRECTLY>(Level::Debug, LOG_PLACE,
+		"Logger is stopped, statistics:\n{{"
+		"\n\tWrites counter                : {}"
+		"\n\tReads counter                 : {}"
+		"\n\tSkipped writes counter        : {}"
+		"\n\tExceptions counter            : {}"
+		"\n\tSuppressed exceptions counter : {}"
+		"\n\tBuffers exceptions counter    : {}"
+		"\n}}",
+		m_buffers.GetWritesCounter(), m_accessor.GetCounter(), m_buffers.GetSkippedWritesCounter(),
+		m_exceptionsCounter.load(std::memory_order_acquire),
+		m_suppressedExceptionsCounter.load(std::memory_order_acquire), m_buffers.GetExceptionsCounter());
+
+	{
+		const Lock::Atomic::Guard _{ m_directWriteLock };
+		// DIRECTLY also prints the final statistics to std::cout when the file is unavailable.
+		const bool flushConsole{ m_toConsole.load(std::memory_order_acquire) || !m_fd.has_value() };
+		CloseFile();
+		if (flushConsole && std::cout.good()) {
+			try {
+				std::cout.flush();
+				CheckConsole(m_exceptionsCounter);
+			}
+			catch (...) {
+				(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+	}
+
+	// This must be the reader's last access to the logger. Stop() also checks it if pthread_join fails.
+	m_isRunning.store(false, std::memory_order_release);
 }
 
 template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
@@ -2198,22 +2276,23 @@ FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>:
 
 template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
 	requires(FileBufferSize > 0)
-FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::CheckFile(
+FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::HandleFileFailure(
 	const char* operation) noexcept
 {
-	if (m_fd.fail()) [[unlikely]] {
-		(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-		if (!m_toConsole.load(std::memory_order_acquire)) {
-			return;
-		}
+	// Destroying the stream closes the file without reporting the same failed output again on close.
+	m_fd.reset();
 
-		try {
-			std::cout << EXCEPTION_BEGINNING << "File " << operation << " failed for \"" << m_name << "\".\n";
-			CheckConsole(m_suppressedExceptionsCounter);
-		}
-		catch (...) {
-			(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-		}
+	(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+	if (!m_toConsole.load(std::memory_order_acquire)) {
+		return;
+	}
+
+	try {
+		std::cout << EXCEPTION_BEGINNING << "File " << operation << " failed for \"" << m_name << "\".\n";
+		CheckConsole(m_suppressedExceptionsCounter);
+	}
+	catch (...) {
+		(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
 	}
 }
 
@@ -2221,11 +2300,22 @@ template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint
 	requires(FileBufferSize > 0)
 FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::CloseFile() noexcept
 {
-	if (m_fd.is_open()) {
-		// Earlier failures were already reported. Check close independently.
-		m_fd.clear();
-		m_fd.close();
-		CheckFile("close");
+	if (m_fd.has_value()) {
+		return;
+	}
+
+	auto& file{ m_fd.value() };
+
+	try {
+		file.close();
+		if (file.fail()) [[unlikely]] {
+			HandleFileFailure("close");
+			return;
+		}
+		m_fd.reset();
+	}
+	catch (...) {
+		HandleFileFailure("close");
 	}
 }
 
@@ -2258,9 +2348,15 @@ Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::OpenFile() noexce
 			const Lock::Atomic::Guard _{ m_directWriteLock };
 			// Flush the old stream before lending its buffer to the next file.
 			if constexpr (Mode == ROTATE) {
-				if (m_fd.good()) {
-					m_fd.flush();
-					CheckFile("flush");
+				if (m_fd.has_value()) {
+					try {
+						if (m_fd->flush().fail()) [[unlikely]] {
+							HandleFileFailure("flush");
+						}
+					}
+					catch (...) {
+						HandleFileFailure("flush");
+					}
 				}
 			}
 
@@ -2272,7 +2368,7 @@ Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::OpenFile() noexce
 					CloseFile();
 				}
 
-				m_fd = std::move(file);
+				m_fd.emplace(std::move(file));
 				return path;
 			}
 
@@ -2298,30 +2394,21 @@ FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>:
 	const std::string_view message) noexcept
 {
 	const Lock::Atomic::Guard _{ m_directWriteLock };
-	const auto toConsole{ m_toConsole.load(std::memory_order_acquire) };
-	if (m_fd.is_open() && m_fd.good()) {
+	const bool toFile{ m_fd.has_value() };
+	if (toFile) {
 		try {
-			m_fd << message << ".\n";
-			CheckFile("write");
+			auto& file{ m_fd.value() };
+			file << message << ".\n";
+			if (file.fail()) [[unlikely]] {
+				HandleFileFailure("write");
+			}
 		}
 		catch (...) {
-			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-			const auto exceptionDescription{ CatchAnyException() };
-
-			try {
-				if (toConsole) {
-					std::cout << EXCEPTION_BEGINNING << exceptionDescription << ".\n";
-					CheckConsole(m_suppressedExceptionsCounter);
-				}
-				m_fd << EXCEPTION_BEGINNING << exceptionDescription << ".\n";
-				CheckFile("write");
-			}
-			catch (...) {
-				(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-			}
+			HandleFileFailure("write");
 		}
 	}
 
+	const auto toConsole{ m_toConsole.load(std::memory_order_acquire) };
 	if (toConsole) {
 		try {
 			std::cout << message << ".\n";
@@ -2332,9 +2419,12 @@ FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>:
 			const auto exceptionDescription{ CatchAnyException() };
 
 			try {
-				if (m_fd.is_open() && m_fd.good()) {
-					m_fd << EXCEPTION_BEGINNING << exceptionDescription << ".\n";
-					CheckFile("write");
+				if (toFile) {
+					auto& file{ m_fd.value() };
+					file << EXCEPTION_BEGINNING << exceptionDescription << ".\n";
+					if (file.fail()) {
+						HandleFileFailure("write");
+					}
 				}
 				std::cout << EXCEPTION_BEGINNING << exceptionDescription << ".\n";
 				CheckConsole(m_suppressedExceptionsCounter);
@@ -2348,8 +2438,9 @@ FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>:
 
 template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
 	requires(FileBufferSize > 0)
-FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::HandleEvent(const Timer::Event& event)
-{
+FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::HandleEvent(
+	const Timer::Event& event) noexcept
+try {
 	if (event.GetId() == m_timerToSeparate.GetId()) [[likely]] {
 		if (!IsRunning()) [[unlikely]] {
 			const Lock::Atomic::Guard _{ m_lifecycleLock };
@@ -2368,6 +2459,10 @@ FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>:
 	}
 
 	Write<TO_BUFFER>(Level::Warning, LOG_PLACE, "Unknown timer event with id {}", event.GetId());
+}
+catch (...) {
+	(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+	Write<DIRECTLY>(Level::Error, LOG_PLACE, CatchAnyException());
 }
 
 /*---------------------------------------------------------------------------------

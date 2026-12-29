@@ -21,8 +21,10 @@
  * 2. The logger protects its settings, drains concurrent writers on stop and restarts with a clean queue.
  * 3. The logger drains both destinations on destruction.
  * 4. Logging macros evaluate arguments only for enabled levels.
- * 5. Queue admission, UTF-8 boundaries and buffer errors preserve record order and actions.
+ * 5. Queue admission, UTF-8 boundaries and formatting errors preserve record order and actions.
  * 6. Direct output remains available when both buffered destinations are disabled.
+ * 7. The logger handles both throwing and nonthrowing console errors and preserves the caller's settings.
+ * 8. A write failure closes the file immediately and a restart restores file output.
  */
 
 #ifndef MSAPI_UNIT_TEST_LOG_INL
@@ -32,6 +34,7 @@
 #include "../../../../library/source/test/test.inl"
 #include <algorithm>
 #include <barrier>
+#include <filesystem>
 #include <semaphore>
 #include <sstream>
 #include <utility>
@@ -54,8 +57,6 @@ Declarations
  * @locking Is not required.
  *
  * @return True if all assertions pass.
- *
- * @todo Test a throwing formatter once Release builds can unwind the exception into Buffer::Write().
  */
 FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path);
 
@@ -72,6 +73,24 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 	LOG_INFO("MSAPI UNIT TEST Log");
 
 	MSAPI::Test::Test t;
+	using TestLogger = Log::Logger<1, 128, 64, 1024>;
+	static_assert(std::is_nothrow_default_constructible_v<TestLogger>);
+	static_assert(std::is_nothrow_destructible_v<TestLogger>);
+	static_assert(requires(TestLogger& logger, std::string_view text, std::format_string<int32_t> pattern) {
+		{ logger.Start("Test", text) } noexcept;
+		{ logger.Stop() } noexcept;
+		{ logger.IsRunning() } noexcept;
+		{ logger.SetLevel(logger.GetLevel()) } noexcept;
+		{ logger.SetToFile(logger.GetToFile()) } noexcept;
+		{ logger.SetToConsole(logger.GetToConsole()) } noexcept;
+		{ logger.SetDoSeparateDays(logger.GetDoSeparateDays()) } noexcept;
+		{ logger.WriteToConsole(text) } noexcept;
+		{ logger.Write<Log::DIRECTLY>(Log::Level::Info, text, text) } noexcept;
+		{ logger.Write<Log::DIRECTLY>(Log::Level::Info, text, pattern, 42) } noexcept;
+		{ logger.Write<Log::TO_BUFFER>(Log::Level::Info, text, text) } noexcept;
+		{ logger.Write<Log::TO_BUFFER>(Log::Level::Info, text, pattern, 42) } noexcept;
+	});
+
 	const std::string message(/*size=*/1024, '~');
 	const auto readLog{ [&path](const std::string_view name) -> std::string {
 		std::vector<std::string> files;
@@ -135,7 +154,7 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 
 	// 2. Race formatted writes with Stop(), then reuse the same ring for a separate log file.
 	{
-		Log::Logger<1, 128, 64, 1024> logger;
+		TestLogger logger;
 		RETURN_IF_FALSE(t.Assert(logger.IsRunning(), false, "New logger is stopped"));
 		RETURN_IF_FALSE(t.Assert(logger.GetLevel(), Log::Level::Warning, "Default level is Warning"));
 		RETURN_IF_FALSE(t.Assert(logger.GetToFile(), true, "File output is enabled by default"));
@@ -220,7 +239,7 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 		std::streambuf* previous{};
 		bool started{};
 		{
-			Log::Logger<1, 128, 64, 1024> logger;
+			TestLogger logger;
 			RETURN_IF_FALSE(t.Assert(logger.SetToConsole(true), true, "Enable console output while stopped"));
 			RETURN_IF_FALSE(t.Assert(logger.GetToConsole(), true, "Console output is enabled"));
 
@@ -342,6 +361,13 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 		RETURN_IF_FALSE(t.Assert(
 			read().first.starts_with(Log::EXCEPTION_BEGINNING), true, "Replace an oversized prefix with an error"));
 		RETURN_IF_FALSE(t.Assert(buffers.GetExceptionsCounter(), 2U, "Count each failed message once"));
+
+		// A negative dynamic width throws during formatting, after the writer reserves the slot.
+		constexpr std::format_string<int32_t, int32_t> invalidWidth{ "{:{}}" };
+		buffers.Write(Log::ReadAction::Undefined, Log::Level::Info, place, invalidWidth, 42, /*width=*/-1);
+		RETURN_IF_FALSE(
+			t.Assert(read().first.starts_with(Log::EXCEPTION_BEGINNING), true, "Publish a formatting error"));
+		RETURN_IF_FALSE(t.Assert(buffers.GetExceptionsCounter(), 3U, "Count a thrown formatting error once"));
 		buffers.Write(Log::ReadAction::Undefined, Log::Level::Info, place, std::string_view{ "recovered" });
 		RETURN_IF_FALSE(t.Assert(read().first.ends_with(" recovered"), true, "Writes continue after a buffer error"));
 		buffers.SetRunning(false);
@@ -353,7 +379,7 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 
 	// 6. The reader can run without an output destination. Direct writes still fall back to the console.
 	{
-		Log::Logger<1, 128, 64, 1024> logger;
+		TestLogger logger;
 		RETURN_IF_FALSE(t.Assert(logger.SetToFile(false), true, "Disable file output while stopped"));
 		RETURN_IF_FALSE(t.Assert(logger.GetToFile(), false, "File output is disabled"));
 		std::stringbuf console;
@@ -361,6 +387,7 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 		const auto invalidStart{ logger.Start("Disabled", /*parentDirectory=*/{}) };
 		const auto started{ logger.Start("Disabled", path) };
 		logger.Write<Log::TO_BUFFER>(Log::Level::Error, "disabled", "hidden");
+		logger.Write<Log::DIRECTLY>(Log::Level::Info, "direct", "{:{}}", 42, /*width=*/-1);
 		logger.Stop();
 		logger.Write<Log::DIRECTLY>(Log::Level::Info, "stopped", "visible");
 		logger.WriteToConsole("Unprefixed");
@@ -375,8 +402,76 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 				"Disabled file output creates no log"));
 		RETURN_IF_FALSE(
 			t.Assert(console.view().contains("disabled hidden"), false, "Disabled console skips queued output"));
+		const auto exceptions{ console.view().find("Exceptions counter") };
+		const auto count{ console.view().find(':', exceptions) };
+		RETURN_IF_FALSE(t.Assert(count != std::string_view::npos && console.view().substr(count).starts_with(": 1\n"),
+			true, "Shutdown statistics count the direct formatting exception once"));
 		RETURN_IF_FALSE(t.Assert(console.view().ends_with(" stopped visible.\nUnprefixed\n"), true,
 			"Direct and unprefixed console writes work after stop"));
+	}
+
+	// 7. An input-only buffer refuses writes. Restore the original stream before the test framework logs.
+	{
+		TestLogger logger;
+		std::stringbuf readOnly{ std::ios::in };
+		std::stringbuf recovered;
+		auto* const previous{ std::cout.rdbuf(&readOnly) };
+		logger.WriteToConsole("Rejected");
+		const bool failed{ std::cout.fail() };
+		std::cout.clear();
+		const auto previousMask{ std::cout.exceptions() };
+		constexpr auto mask{ std::ios::failbit | std::ios::badbit };
+		std::cout.exceptions(mask);
+		logger.WriteToConsole("Throws");
+		const bool preserved{ std::cout.fail() && std::cout.exceptions() == mask };
+		std::cout.exceptions(previousMask);
+		std::cout.rdbuf(&recovered);
+		logger.WriteToConsole("Recovered");
+		std::cout.rdbuf(previous);
+
+		RETURN_IF_FALSE(t.Assert(failed, true, "The logger preserves the console error state"));
+		RETURN_IF_FALSE(t.Assert(preserved, true, "The logger catches stream exceptions and preserves the mask"));
+		RETURN_IF_FALSE(t.Assert(recovered.view(), "Recovered\n", "The output lock is released after failure"));
+	}
+
+	// 8. Redirect only this logger's file to /dev/full to simulate a full disk.
+	{
+		TestLogger logger;
+		RETURN_IF_FALSE(t.Assert(logger.Start("FailedWrite", path), true, "Start a file-only logger"));
+		const auto prefix{ (std::filesystem::canonical(path) / "FailedWrite_").string() };
+		int fd{ -1 };
+		for (const auto& entry : std::filesystem::directory_iterator{ "/proc/self/fd" }) {
+			std::error_code error;
+			if (std::filesystem::read_symlink(entry.path(), error).native().starts_with(prefix)) {
+				fd = std::stoi(entry.path().filename().string());
+				break;
+			}
+		}
+
+		RETURN_IF_FALSE(t.Assert(fd >= 0, true, "Find the open log file descriptor"));
+		const IO::FileGuard full{ "/dev/full", O_WRONLY, /*mode=*/0 };
+		RETURN_IF_FALSE(t.Assert(full.value >= 0, true, "Open /dev/full"));
+		RETURN_IF_FALSE(t.Assert(dup2(full.value, fd), fd, "Redirect the log file to /dev/full"));
+
+		std::stringbuf console;
+		auto* const previous{ std::cout.rdbuf(&console) };
+		// The message fills the stream buffer, forcing a write before Stop().
+		logger.Write<Log::DIRECTLY>(Log::Level::Info, "direct", std::string_view{ message });
+		const bool closed{ fcntl(fd, F_GETFD) == -1 && errno == EBADF };
+		logger.Write<Log::DIRECTLY>(Log::Level::Info, "direct", "fallback {}", 42);
+		logger.Stop();
+		std::cout.rdbuf(previous);
+
+		RETURN_IF_FALSE(t.Assert(closed, true, "A failed write closes the file before shutdown"));
+		RETURN_IF_FALSE(
+			t.Assert(console.view().contains("direct fallback 42"), true, "Direct output falls back to the console"));
+		RETURN_IF_FALSE(t.Assert(
+			console.view().contains("Exceptions counter            : 1\n"), true, "Count the failed write once"));
+		RETURN_IF_FALSE(t.Assert(logger.Start("Recovered", path), true, "Restart after a file failure"));
+		logger.Write<Log::TO_BUFFER>(Log::Level::Info, "queued", "file output restored");
+		logger.Stop();
+		RETURN_IF_FALSE(
+			t.Assert(readLog("Recovered_").contains("queued file output restored"), true, "Write to the new file"));
 	}
 
 	return t.Passed<bool>();
