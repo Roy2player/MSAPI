@@ -88,7 +88,7 @@ enum class Level : int8_t { Undefined, Error, Warning, Info, Debug, Protocol, Ma
  *
  * @locking Locks in Logger::Write call.
  *
- * @todo Add tests coverage.
+ * @test Yes.
  */
 template <typename... Ts>
 	requires(sizeof...(Ts) > 0)
@@ -104,7 +104,7 @@ FORCE_INLINE void WriteLog(
  *
  * @locking Locks in Logger::Write call.
  *
- * @todo Add tests coverage.
+ * @test Yes.
  */
 FORCE_INLINE void WriteLog(Level level, std::string_view place, std::string_view message) noexcept;
 
@@ -120,7 +120,7 @@ FORCE_INLINE void WriteLog(Level level, std::string_view place, std::string_view
  *
  * @return True if the global logger enables this level, regardless of whether the reader is running.
  *
- * @todo Add tests coverage.
+ * @test Yes.
  */
 FORCE_INLINE [[nodiscard]] bool IsLevelEnabled(Level level) noexcept;
 
@@ -200,7 +200,7 @@ public:
 		 *
 		 * @locking Is not required.
 		 *
-		 * @todo Add tests coverage.
+		 * @test Yes.
 		 */
 		FORCE_INLINE explicit Accessor(CircleContainer<T, Size>& container) noexcept;
 
@@ -223,7 +223,7 @@ public:
 		 *
 		 * @return The number of positions reserved through this accessor.
 		 *
-		 * @todo Add tests coverage.
+		 * @test Yes.
 		 */
 		FORCE_INLINE [[nodiscard]] uint64_t GetCounter() const noexcept;
 
@@ -236,7 +236,7 @@ public:
 		 *
 		 * @return The element at the reserved position.
 		 *
-		 * @todo Add tests coverage.
+		 * @test Yes.
 		 */
 		template <bool Synced> FORCE_INLINE [[nodiscard]] T& GetCurrent() noexcept;
 
@@ -252,7 +252,7 @@ public:
 		 *
 		 * @return The element at the reserved position.
 		 *
-		 * @todo Add tests coverage.
+		 * @test Yes.
 		 */
 		template <bool Synced> FORCE_INLINE [[nodiscard]] T& GetCurrent(uint64_t& ticket) noexcept;
 	};
@@ -286,7 +286,7 @@ public:
 	 *
 	 * @locking Is not required.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE WaitStatistics() noexcept = default;
 
@@ -311,7 +311,7 @@ public:
 	 *
 	 * @return Number of completed waits.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] uint64_t GetCounter() const noexcept;
 
@@ -384,7 +384,7 @@ public:
 		 *
 		 * @locking Is not required.
 		 *
-		 * @todo Add tests coverage.
+		 * @test Yes.
 		 */
 		FORCE_INLINE explicit ReadGuard(Buffer& buffer, WaitStatistics& waits) noexcept;
 
@@ -393,7 +393,7 @@ public:
 		 *
 		 * @locking Is not required.
 		 *
-		 * @todo Add tests coverage.
+		 * @test Yes.
 		 */
 		FORCE_INLINE ~ReadGuard() noexcept;
 
@@ -430,7 +430,7 @@ private:
 		 *
 		 * @locking Is not required.
 		 *
-		 * @todo Add tests coverage.
+		 * @test Yes.
 		 */
 		FORCE_INLINE explicit WriteGuard(Buffer& buffer, uint64_t ticket, WaitStatistics& waits) noexcept;
 
@@ -439,7 +439,7 @@ private:
 		 *
 		 * @locking Is not required.
 		 *
-		 * @todo Add tests coverage.
+		 * @test Yes.
 		 */
 		FORCE_INLINE ~WriteGuard() noexcept;
 
@@ -491,7 +491,7 @@ public:
 	 *
 	 * @return True if the buffer was successfully allocated or already allocated, false otherwise.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] bool Allocate() noexcept;
 
@@ -500,7 +500,7 @@ public:
 	 *
 	 * @return The size of the buffer in bytes.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] uint64_t GetSize() const noexcept;
 
@@ -509,7 +509,7 @@ public:
 	 *
 	 * @return Pointer to the record data, valid until the reader releases the slot.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] const char* GetBuffer() const noexcept;
 
@@ -518,7 +518,7 @@ public:
 	 *
 	 * @return The action to take after printing this record.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] ReadAction GetAction() const noexcept;
 
@@ -527,7 +527,7 @@ public:
 	 *
 	 * @return The number of records published in this slot.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] uint64_t GetWritesCounter() const noexcept;
 
@@ -554,7 +554,7 @@ public:
 	 *
 	 * @locking A WriteGuard publishes each part before the writer reserves the next slot.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	template <typename Accessor, typename... Ts>
 	FORCE_INLINE void Write(Accessor& accessor, uint64_t ticket, WaitStatistics& waits,
@@ -573,7 +573,7 @@ private:
 	 *
 	 * @return The part size in bytes, or zero if no complete code point fits.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] static uint64_t GetPartSize(std::string_view message, uint64_t capacity) noexcept;
 
@@ -585,7 +585,7 @@ private:
 	 *
 	 * @locking The caller holds the slot's WriteGuard.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE void WriteException(std::atomic<uint64_t>& exceptionsCounter, std::string_view description) noexcept;
 };
@@ -712,7 +712,7 @@ public:
 	 *
 	 * @locking Is not required.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE Buffers() noexcept = default;
 
@@ -728,7 +728,7 @@ public:
 	 *
 	 * @return True if all buffers were successfully allocated, false otherwise.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] bool Allocate() noexcept;
 
@@ -756,7 +756,7 @@ public:
 	 *
 	 * @return Total published records.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] uint64_t GetWritesCounter() const noexcept;
 
@@ -765,7 +765,7 @@ public:
 	 *
 	 * @return Total skipped writes.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] uint64_t GetSkippedWritesCounter() const noexcept;
 
@@ -774,7 +774,7 @@ public:
 	 *
 	 * @return Number of formatting exceptions across all slots in this queue.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] uint64_t GetExceptionsCounter() const noexcept;
 
@@ -783,7 +783,7 @@ public:
 	 *
 	 * @return Write wait statistics for this queue.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] const WaitStatistics& GetWriteWaitStatistics() const noexcept;
 
@@ -792,7 +792,7 @@ public:
 	 *
 	 * @return The circular container of buffers.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE CircleContainer<Buffer<BufferSize, BufferAlign>, BuffersCount>& GetContainer() noexcept;
 
@@ -917,7 +917,7 @@ public:
 	 *
 	 * @locking Is not required.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE Logger() noexcept;
 
@@ -928,7 +928,7 @@ public:
 	 *
 	 * @locking Locks in Stop().
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE ~Logger() noexcept;
 
@@ -977,7 +977,7 @@ public:
 	 *
 	 * @return True if the reader started, false otherwise.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	template <typename NameType>
 		requires std::is_same_v<std::decay_t<NameType>, std::string> || std::is_convertible_v<NameType, std::string>
@@ -988,7 +988,7 @@ public:
 	 *
 	 * @return True if the logger is running, false otherwise.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] bool IsRunning() const noexcept;
 
@@ -997,7 +997,7 @@ public:
 	 *
 	 * @return True if the logger is set to separate days, false otherwise.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] bool GetDoSeparateDays() const noexcept;
 
@@ -1010,7 +1010,7 @@ public:
 	 *
 	 * @return False if the lock is busy or the running logger would need a setting change, true otherwise.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] bool SetDoSeparateDays(bool value) noexcept;
 
@@ -1019,7 +1019,7 @@ public:
 	 *
 	 * @return The current logging level.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] Level GetLevel() const noexcept;
 
@@ -1032,7 +1032,7 @@ public:
 	 *
 	 * @return True if the logging level was updated or remained the same, false otherwise.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] bool SetLevel(Level value) noexcept;
 
@@ -1041,7 +1041,7 @@ public:
 	 *
 	 * @return True if logs are directed to the file, false otherwise.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] bool GetToFile() const noexcept;
 
@@ -1054,7 +1054,7 @@ public:
 	 *
 	 * @return False if the lock is busy or the running logger would need a setting change, true otherwise.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] bool SetToFile(bool value) noexcept;
 
@@ -1063,7 +1063,7 @@ public:
 	 *
 	 * @return True if logs are directed to the console, false otherwise.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] bool GetToConsole() const noexcept;
 
@@ -1076,7 +1076,7 @@ public:
 	 *
 	 * @return False if the lock is busy or the running logger would need a setting change, true otherwise.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] bool SetToConsole(bool value) noexcept;
 
@@ -1089,7 +1089,7 @@ public:
 	 *
 	 * @locking Holds m_directWriteLock for the entire line and flush.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE void WriteToConsole(std::string_view message) noexcept;
 
@@ -1111,7 +1111,7 @@ public:
 	 *
 	 * @locking Holds m_directWriteLock during direct output.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	template <bool Destination, typename... Ts>
 		requires(sizeof...(Ts) > 0)
@@ -1133,7 +1133,7 @@ public:
 	 *
 	 * @locking Holds m_directWriteLock during direct output.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	template <bool Destination>
 	FORCE_INLINE void Write(Level level, std::string_view place, std::string_view message) noexcept;
@@ -1168,7 +1168,7 @@ private:
 	 *
 	 * @locking The caller holds m_directWriteLock.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE void CloseFile() noexcept;
 
@@ -1181,7 +1181,7 @@ private:
 	 *
 	 * @return The opened file path on success, otherwise an empty string.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	template <bool Mode> FORCE_INLINE [[nodiscard]] std::string OpenFile() noexcept;
 
@@ -1194,7 +1194,7 @@ private:
 	 *
 	 * @locking Holds m_directWriteLock for the entire record.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE void Print(std::string_view message) noexcept;
 
