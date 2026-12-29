@@ -2300,7 +2300,7 @@ template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint
 	requires(FileBufferSize > 0)
 FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::CloseFile() noexcept
 {
-	if (m_fd.has_value()) {
+	if (!m_fd.has_value()) {
 		return;
 	}
 
