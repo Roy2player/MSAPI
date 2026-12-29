@@ -93,7 +93,7 @@ enum class Level : int8_t { Undefined, Error, Warning, Info, Debug, Protocol, Ma
 template <typename... Ts>
 	requires(sizeof...(Ts) > 0)
 FORCE_INLINE void WriteLog(
-	const Level level, const std::string_view place, const std::format_string<Ts...>& pattern, Ts&&... args) noexcept;
+	Level level, std::string_view place, const std::format_string<Ts...>& pattern, Ts&&... args) noexcept;
 
 /**************************
  * @brief Wrapper under similar Logger::Write call with TO_BUFFER destination.
@@ -106,7 +106,7 @@ FORCE_INLINE void WriteLog(
  *
  * @todo Add tests coverage.
  */
-FORCE_INLINE void WriteLog(const Level level, const std::string_view place, const std::string_view message) noexcept;
+FORCE_INLINE void WriteLog(Level level, std::string_view place, std::string_view message) noexcept;
 
 /**************************
  * @brief Checks the global logger's current level before preparing a message.
@@ -141,14 +141,28 @@ FORCE_INLINE [[nodiscard]] bool IsLevelEnabled(Level level) noexcept;
 
 } // namespace MSAPI
 
+// Both headers use the logging macros and provide types and functions needed by Logger.
 #include "io.inl"
 #include "lock.inl"
+
+/**************************
+ * @brief Converts a supported value to its string representation.
+ *
+ * @tparam T Value type.
+ *
+ * @param x Value to convert.
+ *
+ * @locking Is not required.
+ *
+ * @return The formatted value or an empty string for an empty optional.
+ */
+template <typename T> FORCE_INLINE [[nodiscard]] std::string _S(T x);
 
 namespace MSAPI {
 
 namespace Log {
 
-constexpr std::string_view EXCEPTION_BEGINNING{ "# LOGGER EXCEPTION ERROR : " };
+inline constexpr std::string_view EXCEPTION_BEGINNING{ "# LOGGER EXCEPTION ERROR : " };
 
 inline constexpr bool SYNCED{ true };
 inline constexpr bool UNSYNCED{};
@@ -188,10 +202,7 @@ public:
 		 *
 		 * @todo Add tests coverage.
 		 */
-		FORCE_INLINE explicit Accessor(CircleContainer<T, Size>& container) noexcept
-			: m_elements{ container.m_elements }
-		{
-		}
+		FORCE_INLINE explicit Accessor(CircleContainer<T, Size>& container) noexcept;
 
 		Accessor(const Accessor&) = delete;
 		Accessor(Accessor&&) = delete;
@@ -205,7 +216,7 @@ public:
 		 *
 		 * @todo Add tests coverage.
 		 */
-		FORCE_INLINE [[nodiscard]] std::array<T, Size>& GetElements() const noexcept { return m_elements; }
+		FORCE_INLINE [[nodiscard]] std::array<T, Size>& GetElements() const noexcept;
 
 		/**************************
 		 * @locking Is not required.
@@ -214,10 +225,7 @@ public:
 		 *
 		 * @todo Add tests coverage.
 		 */
-		FORCE_INLINE [[nodiscard]] uint64_t GetCounter() const noexcept
-		{
-			return m_counter.load(std::memory_order_relaxed);
-		}
+		FORCE_INLINE [[nodiscard]] uint64_t GetCounter() const noexcept;
 
 		/**************************
 		 * @brief Reserves the next position without returning a ticket.
@@ -230,11 +238,7 @@ public:
 		 *
 		 * @todo Add tests coverage.
 		 */
-		template <bool Synced> FORCE_INLINE [[nodiscard]] T& GetCurrent() noexcept
-		{
-			uint64_t ticket{};
-			return GetCurrent<Synced>(ticket);
-		}
+		template <bool Synced> FORCE_INLINE [[nodiscard]] T& GetCurrent() noexcept;
 
 		/**************************
 		 * @brief Reserves the next position and returns its ticket.
@@ -250,20 +254,7 @@ public:
 		 *
 		 * @todo Add tests coverage.
 		 */
-		template <bool Synced> FORCE_INLINE [[nodiscard]] T& GetCurrent(uint64_t& ticket) noexcept
-		{
-			uint64_t position{};
-			if constexpr (Synced) {
-				position = m_counter.fetch_add(1, std::memory_order_relaxed);
-			}
-			else {
-				position = m_counter.load(std::memory_order_relaxed);
-				m_counter.store(position + 1, std::memory_order_relaxed);
-			}
-
-			ticket = position / Size;
-			return m_elements[position % Size];
-		}
+		template <bool Synced> FORCE_INLINE [[nodiscard]] T& GetCurrent(uint64_t& ticket) noexcept;
 	};
 
 private:
@@ -313,12 +304,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE void Record(const Timer& start) noexcept
-	{
-		(void)m_counter.fetch_add(1, std::memory_order_relaxed);
-		(void)m_nanoseconds.fetch_add(
-			static_cast<uint64_t>(Timer::Duration{ Timer{} - start }.GetNanoseconds()), std::memory_order_relaxed);
-	}
+	FORCE_INLINE void Record(const Timer& start) noexcept;
 
 	/**************************
 	 * @locking Is not required.
@@ -327,10 +313,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] uint64_t GetCounter() const noexcept
-	{
-		return m_counter.load(std::memory_order_acquire);
-	}
+	FORCE_INLINE [[nodiscard]] uint64_t GetCounter() const noexcept;
 
 	/**************************
 	 * @locking Is not required.
@@ -339,10 +322,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] uint64_t GetNanoseconds() const noexcept
-	{
-		return m_nanoseconds.load(std::memory_order_acquire);
-	}
+	FORCE_INLINE [[nodiscard]] uint64_t GetNanoseconds() const noexcept;
 };
 
 /**************************
@@ -359,26 +339,7 @@ enum class ReadAction : uint8_t { Undefined, Rotate, Stop, Max };
  *
  * @todo Add tests coverage.
  */
-FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(const ReadAction value) noexcept
-{
-	static_assert(U(ReadAction::Max) == 3, "Absence of read action enum transcription");
-
-	switch (value) {
-	case ReadAction::Undefined:
-		return "Undefined";
-	case ReadAction::Rotate:
-		return "Rotate";
-	case ReadAction::Stop:
-		return "Stop";
-	case ReadAction::Max:
-		return "Max";
-	default:
-		if !consteval {
-			LOG_ERROR("Unknown log read action: {}", U(value));
-		}
-		return "Unknown";
-	}
-}
+FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(ReadAction value) noexcept;
 
 /**************************
  * @brief Buffer storage with write->read concurrency synchronization and write FIFO ordering.
@@ -425,38 +386,7 @@ public:
 		 *
 		 * @todo Add tests coverage.
 		 */
-		FORCE_INLINE explicit ReadGuard(Buffer& buffer, WaitStatistics& waits) noexcept
-			: m_buffer{ buffer }
-		{
-			const auto targetWritesIndex{ m_buffer.m_readsCounter.load(std::memory_order_acquire) };
-
-			if constexpr (MSAPI_LOGGER_DIAGNOSTIC) {
-				const Timer timestamp{};
-				bool waited{};
-				while (true) {
-					const auto writesCounter{ m_buffer.m_writesCounter.load(std::memory_order_acquire) };
-					if (writesCounter > targetWritesIndex) [[likely]] {
-						if (waited) {
-							waits.Record(timestamp);
-						}
-						return;
-					}
-
-					waited = true;
-					m_buffer.m_writesCounter.wait(writesCounter, std::memory_order_acquire);
-				}
-			}
-			else {
-				while (true) {
-					const auto writesCounter{ m_buffer.m_writesCounter.load(std::memory_order_acquire) };
-					if (writesCounter > targetWritesIndex) [[likely]] {
-						return;
-					}
-
-					m_buffer.m_writesCounter.wait(writesCounter, std::memory_order_acquire);
-				}
-			}
-		}
+		FORCE_INLINE explicit ReadGuard(Buffer& buffer, WaitStatistics& waits) noexcept;
 
 		/**************************
 		 * @brief Ends a read operation by incrementing the read counter and notifying waiting writers.
@@ -465,11 +395,7 @@ public:
 		 *
 		 * @todo Add tests coverage.
 		 */
-		FORCE_INLINE ~ReadGuard() noexcept
-		{
-			(void)m_buffer.m_readsCounter.fetch_add(1, std::memory_order_release);
-			m_buffer.m_readsCounter.notify_all();
-		}
+		FORCE_INLINE ~ReadGuard() noexcept;
 
 		ReadGuard(const ReadGuard&) = delete;
 		ReadGuard(ReadGuard&&) = delete;
@@ -506,37 +432,7 @@ private:
 		 *
 		 * @todo Add tests coverage.
 		 */
-		FORCE_INLINE explicit WriteGuard(Buffer& buffer, const uint64_t ticket, WaitStatistics& waits) noexcept
-			: m_buffer{ buffer }
-		{
-			if constexpr (MSAPI_LOGGER_DIAGNOSTIC) {
-				const Timer timestamp{};
-				bool waited{};
-
-				while (true) {
-					const auto turn{ m_buffer.m_readsCounter.load(std::memory_order_acquire) };
-					if (turn == ticket) [[likely]] {
-						if (waited) {
-							waits.Record(timestamp);
-						}
-						return;
-					}
-
-					waited = true;
-					m_buffer.m_readsCounter.wait(turn, std::memory_order_acquire);
-				}
-			}
-			else {
-				while (true) {
-					const auto turn{ m_buffer.m_readsCounter.load(std::memory_order_acquire) };
-					if (turn == ticket) [[likely]] {
-						return;
-					}
-
-					m_buffer.m_readsCounter.wait(turn, std::memory_order_acquire);
-				}
-			}
-		}
+		FORCE_INLINE explicit WriteGuard(Buffer& buffer, uint64_t ticket, WaitStatistics& waits) noexcept;
 
 		/**************************
 		 * @brief Ends a write operation by incrementing the write counter and notifying waiting readers.
@@ -545,11 +441,7 @@ private:
 		 *
 		 * @todo Add tests coverage.
 		 */
-		FORCE_INLINE ~WriteGuard() noexcept
-		{
-			(void)m_buffer.m_writesCounter.fetch_add(1, std::memory_order_release);
-			m_buffer.m_writesCounter.notify_one();
-		}
+		FORCE_INLINE ~WriteGuard() noexcept;
 
 		WriteGuard(const WriteGuard&) = delete;
 		WriteGuard(WriteGuard&&) = delete;
@@ -583,12 +475,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE ~Buffer() noexcept
-	{
-		if (m_buffer != nullptr) [[likely]] {
-			free(m_buffer);
-		}
-	}
+	FORCE_INLINE ~Buffer() noexcept;
 
 	Buffer(const Buffer&) = delete;
 	Buffer(Buffer&&) = delete;
@@ -606,15 +493,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] bool Allocate() noexcept
-	{
-		if (m_buffer != nullptr) [[likely]] {
-			return true;
-		}
-
-		m_buffer = static_cast<char*>(aligned_alloc(BufferAlign, BufferSize));
-		return m_buffer != nullptr;
-	}
+	FORCE_INLINE [[nodiscard]] bool Allocate() noexcept;
 
 	/**************************
 	 * @locking The sole reader holds a ReadGuard for this slot.
@@ -623,7 +502,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] uint64_t GetSize() const noexcept { return m_size; }
+	FORCE_INLINE [[nodiscard]] uint64_t GetSize() const noexcept;
 
 	/**************************
 	 * @locking The sole reader holds a ReadGuard for this slot.
@@ -632,7 +511,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] const char* GetBuffer() const noexcept { return m_buffer; }
+	FORCE_INLINE [[nodiscard]] const char* GetBuffer() const noexcept;
 
 	/**************************
 	 * @locking The sole reader holds a ReadGuard for this slot.
@@ -641,7 +520,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] ReadAction GetAction() const noexcept { return m_action; }
+	FORCE_INLINE [[nodiscard]] ReadAction GetAction() const noexcept;
 
 	/**************************
 	 * @locking Is not required.
@@ -650,10 +529,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] uint64_t GetWritesCounter() const noexcept
-	{
-		return m_writesCounter.load(std::memory_order_relaxed);
-	}
+	FORCE_INLINE [[nodiscard]] uint64_t GetWritesCounter() const noexcept;
 
 	/**************************
 	 * @brief Writes the first record into this slot and reserves another slot for each remaining part.
@@ -681,94 +557,10 @@ public:
 	 * @todo Add tests coverage.
 	 */
 	template <typename Accessor, typename... Ts>
-	FORCE_INLINE void Write(Accessor& accessor, const uint64_t ticket, WaitStatistics& waits,
-		std::atomic<uint64_t>& exceptionsCounter, const ReadAction action, const Level level,
-		const std::string_view place,
+	FORCE_INLINE void Write(Accessor& accessor, uint64_t ticket, WaitStatistics& waits,
+		std::atomic<uint64_t>& exceptionsCounter, ReadAction action, Level level, std::string_view place,
 		const std::conditional_t<sizeof...(Ts) == 0, std::string_view, std::format_string<Ts...>>& message,
-		Ts&&... args) noexcept
-	{
-		constexpr std::string_view noSpace{ "No space for the next UTF-8 code point after the log prefix" };
-		std::optional<std::string> formatted;
-		std::string_view remaining;
-		uint64_t prefixSize{};
-		{
-			const WriteGuard _{ *this, ticket, waits };
-			m_action = action;
-			try {
-				const auto prefix{ std::format_to_n(m_buffer, BufferSize, "# {} {} {:>7} {} ", Timer{},
-					EnumToLogString(level), /*6 is max PID digits on x64 + 1*/ T_PTHREAD_ID, place) };
-				prefixSize = static_cast<uint64_t>(prefix.size);
-				if (prefixSize > BufferSize) [[unlikely]] {
-					WriteException(exceptionsCounter, "Log prefix exceeds the buffer size");
-					return;
-				}
-
-				const auto capacity{ BufferSize - prefixSize };
-				if constexpr (sizeof...(Ts) == 0) {
-					remaining = message;
-				}
-				else {
-					const auto result{ std::format_to_n(
-						prefix.out, static_cast<int64_t>(capacity), message, std::forward<Ts>(args)...) };
-					if (static_cast<uint64_t>(result.size) <= capacity) [[likely]] {
-						m_size = static_cast<uint64_t>(result.out - m_buffer);
-						return;
-					}
-
-					// format_to_n reports the full length but discards the tail. Never mix two formatter results.
-					formatted.emplace();
-					formatted->reserve(static_cast<uint64_t>(result.size));
-					std::format_to(std::back_inserter(*formatted), message, std::forward<Ts>(args)...);
-					remaining = *formatted;
-				}
-
-				// Second formatting can fit into the buffer.
-				if (remaining.size() <= capacity) [[likely]] {
-					if (!remaining.empty()) {
-						memcpy(prefix.out, remaining.data(), remaining.size());
-					}
-					m_size = prefixSize + remaining.size();
-					return;
-				}
-
-				const auto size{ GetPartSize(remaining, capacity) };
-				if (size == 0) [[unlikely]] {
-					WriteException(exceptionsCounter, noSpace);
-					return;
-				}
-
-				// The reader can release this slot for reuse as soon as the guard publishes it.
-				memcpy(T_THREAD_BUFFER<BufferSize>, m_buffer, prefixSize);
-				memcpy(prefix.out, remaining.data(), size);
-				remaining.remove_prefix(size);
-				m_size = prefixSize + size;
-				m_action = ReadAction::Undefined;
-			}
-			catch (...) {
-				WriteException(exceptionsCounter, CatchAnyException());
-				return;
-			}
-		}
-
-		const auto capacity{ BufferSize - prefixSize };
-		while (!remaining.empty()) {
-			uint64_t nextTicket{};
-			auto& next{ accessor.template GetCurrent<SYNCED>(nextTicket) };
-			const WriteGuard _{ next, nextTicket, waits };
-			const auto size{ GetPartSize(remaining, capacity) };
-			if (size == 0) [[unlikely]] {
-				next.m_action = action;
-				next.WriteException(exceptionsCounter, noSpace);
-				return;
-			}
-
-			memcpy(next.m_buffer, T_THREAD_BUFFER<BufferSize>, prefixSize);
-			memcpy(next.m_buffer + prefixSize, remaining.data(), size);
-			next.m_size = prefixSize + size;
-			remaining.remove_prefix(size);
-			next.m_action = remaining.empty() ? action : ReadAction::Undefined;
-		}
-	}
+		Ts&&... args) noexcept;
 
 private:
 	/**************************
@@ -783,24 +575,7 @@ private:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] static uint64_t GetPartSize(
-		const std::string_view message, const uint64_t capacity) noexcept
-	{
-		if (message.size() <= capacity) {
-			return message.size();
-		}
-
-		// The next part must not start with a UTF-8 continuation byte (10xxxxxx).
-		auto size{ capacity };
-		while ((static_cast<uint8_t>(message[size]) & 0xC0) == 0x80) {
-			// More than three continuation bytes cannot belong to one code point. Keep the original byte split.
-			if (size == 0 || capacity - size == 3) [[unlikely]] {
-				return capacity;
-			}
-			--size;
-		}
-		return size;
-	}
+	FORCE_INLINE [[nodiscard]] static uint64_t GetPartSize(std::string_view message, uint64_t capacity) noexcept;
 
 	/**************************
 	 * @brief Replaces the current record with a bounded error report and counts the failure.
@@ -812,18 +587,7 @@ private:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE void WriteException(
-		std::atomic<uint64_t>& exceptionsCounter, const std::string_view description) noexcept
-	{
-		(void)exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-		constexpr auto prefixSize{ std::min(BufferSize, EXCEPTION_BEGINNING.size()) };
-		memcpy(m_buffer, EXCEPTION_BEGINNING.data(), prefixSize);
-		const auto size{ GetPartSize(description, BufferSize - prefixSize) };
-		if (size != 0) {
-			memcpy(m_buffer + prefixSize, description.data(), size);
-		}
-		m_size = prefixSize + size;
-	}
+	FORCE_INLINE void WriteException(std::atomic<uint64_t>& exceptionsCounter, std::string_view description) noexcept;
 };
 
 /**************************
@@ -894,14 +658,7 @@ private:
 		 *
 		 * @test Yes.
 		 */
-		FORCE_INLINE explicit BusyWriterGuard(Buffers& buffers) noexcept
-			: m_buffers{ buffers }
-			// Friendship access. Keep the same counter for the entire message, including all continuations.
-			, m_count{ buffers.m_groups[static_cast<uint64_t>(T_PTHREAD_ID) % GROUP_COUNT].m_count }
-		{
-			// Registration must precede the flag check so Stop() can account for a writer paused between them.
-			(void)m_count.fetch_add(ONE_WRITER, std::memory_order_acquire);
-		}
+		FORCE_INLINE explicit BusyWriterGuard(Buffers& buffers) noexcept;
 
 		BusyWriterGuard(const BusyWriterGuard&) = delete;
 		BusyWriterGuard(BusyWriterGuard&&) = delete;
@@ -913,13 +670,7 @@ private:
 		 *
 		 * @test Yes.
 		 */
-		FORCE_INLINE ~BusyWriterGuard() noexcept
-		{
-			const auto state{ m_count.fetch_sub(ONE_WRITER, std::memory_order_release) };
-			if (state == (WAITING | ONE_WRITER)) [[unlikely]] {
-				m_count.notify_one();
-			}
-		}
+		FORCE_INLINE ~BusyWriterGuard() noexcept;
 
 		/**************************
 		 * @brief Checks whether the registered writer may reserve its first ticket.
@@ -930,11 +681,7 @@ private:
 		 *
 		 * @test Yes.
 		 */
-		FORCE_INLINE [[nodiscard]] bool CanWrite(const ReadAction action) const noexcept
-		{
-			const auto flags{ m_buffers.m_state.load(std::memory_order_acquire) };
-			return (flags & ALLOCATED) != 0 && ((flags & RUNNING) != 0 || action == ReadAction::Stop);
-		}
+		FORCE_INLINE [[nodiscard]] bool CanWrite(ReadAction action) const noexcept;
 	};
 
 private:
@@ -983,21 +730,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] bool Allocate() noexcept
-	{
-		if ((m_state.load(std::memory_order_acquire) & ALLOCATED) != 0) {
-			return true;
-		}
-
-		for (auto& buffer : m_accessor.GetElements()) {
-			if (!buffer.Allocate()) [[unlikely]] {
-				return false;
-			}
-		}
-
-		(void)m_state.fetch_or(ALLOCATED, std::memory_order_release);
-		return true;
-	}
+	FORCE_INLINE [[nodiscard]] bool Allocate() noexcept;
 
 	/**************************
 	 * @brief Enables buffered writes or closes the queue to new writers and waits for accepted messages.
@@ -1016,38 +749,7 @@ public:
 	 *
 	 * @test Yes.
 	 */
-	FORCE_INLINE void SetRunning(const bool running) noexcept
-	{
-		if (running) {
-			(void)m_state.fetch_or(RUNNING, std::memory_order_release);
-			return;
-		}
-
-		(void)m_state.fetch_and(~RUNNING, std::memory_order_release);
-		constexpr uint32_t spinCount{ 16 };
-		for (auto& group : m_groups) {
-			// Friendship access.
-			auto& count{ group.m_count };
-
-			// Publish closure even for idle groups. Add WAITING to the old value returned by fetch_or.
-			auto state{ count.fetch_or(WAITING, std::memory_order_acq_rel) | WAITING };
-
-			// Spin briefly for short writes, then let the last writer in this group wake us.
-			uint32_t spin{};
-			while (state != WAITING) {
-				if (spin < spinCount) {
-					++spin;
-				}
-				else {
-					count.wait(state, std::memory_order_relaxed);
-				}
-				state = count.load(std::memory_order_acquire);
-			}
-
-			// A rejected write can register after the zero check. Preserve its count when clearing WAITING.
-			(void)count.fetch_and(~WAITING, std::memory_order_release);
-		}
-	}
+	FORCE_INLINE void SetRunning(bool running) noexcept;
 
 	/**************************
 	 * @locking Is not required.
@@ -1056,15 +758,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] uint64_t GetWritesCounter() const noexcept
-	{
-		uint64_t total{};
-		for (const auto& buffer : m_accessor.GetElements()) {
-			total += buffer.GetWritesCounter();
-		}
-
-		return total;
-	}
+	FORCE_INLINE [[nodiscard]] uint64_t GetWritesCounter() const noexcept;
 
 	/**************************
 	 * @locking Is not required.
@@ -1073,10 +767,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] uint64_t GetSkippedWritesCounter() const noexcept
-	{
-		return m_skippedWritesCounter.load(std::memory_order_relaxed);
-	}
+	FORCE_INLINE [[nodiscard]] uint64_t GetSkippedWritesCounter() const noexcept;
 
 	/**************************
 	 * @locking Is not required.
@@ -1085,10 +776,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] uint64_t GetExceptionsCounter() const noexcept
-	{
-		return m_exceptionsCounter.load(std::memory_order_acquire);
-	}
+	FORCE_INLINE [[nodiscard]] uint64_t GetExceptionsCounter() const noexcept;
 
 	/**************************
 	 * @locking Is not required.
@@ -1097,10 +785,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] const WaitStatistics& GetWriteWaitStatistics() const noexcept
-	{
-		return m_writeWaitStatistics;
-	}
+	FORCE_INLINE [[nodiscard]] const WaitStatistics& GetWriteWaitStatistics() const noexcept;
 
 	/**************************
 	 * @locking External synchronization is required.
@@ -1109,10 +794,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE CircleContainer<Buffer<BufferSize, BufferAlign>, BuffersCount>& GetContainer() noexcept
-	{
-		return m_container;
-	}
+	FORCE_INLINE CircleContainer<Buffer<BufferSize, BufferAlign>, BuffersCount>& GetContainer() noexcept;
 
 	/**************************
 	 * @brief Queues one complete message. Counts rejected writes without reserving a slot.
@@ -1132,19 +814,7 @@ public:
 	 *
 	 * @test Yes.
 	 */
-	template <typename... Args> void Write(const ReadAction action, Args&&... args) noexcept
-	{
-		const BusyWriterGuard writer{ *this };
-		if (!writer.CanWrite(action)) [[unlikely]] {
-			m_skippedWritesCounter.fetch_add(1, std::memory_order_relaxed);
-			return;
-		}
-
-		uint64_t ticket{};
-		auto& buffer{ m_accessor.template GetCurrent<SYNCED>(ticket) };
-		buffer.Write(
-			m_accessor, ticket, m_writeWaitStatistics, m_exceptionsCounter, action, std::forward<Args>(args)...);
-	}
+	template <typename... Args> inline void Write(ReadAction action, Args&&... args) noexcept;
 };
 
 inline constexpr bool TO_BUFFER{ true };
@@ -1249,7 +919,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE Logger() noexcept { std::ios_base::sync_with_stdio(false); }
+	FORCE_INLINE Logger() noexcept;
 
 	/**************************
 	 * @brief Stops the logger before destruction if it is still running.
@@ -1260,13 +930,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE ~Logger() noexcept
-	{
-		if (IsRunning()) {
-			// Read/Write lock inside.
-			Stop();
-		}
-	}
+	FORCE_INLINE ~Logger() noexcept;
 
 	Logger(const Logger&) = delete;
 	Logger(Logger&&) = delete;
@@ -1294,61 +958,7 @@ public:
 	 *
 	 * @test Yes.
 	 */
-	FORCE_INLINE void Stop() noexcept
-	{
-		const Lock::Atomic::Guard _{ m_lifecycleLock };
-
-		if (!m_isRunning.load(std::memory_order_acquire)) [[unlikely]] {
-			Write<DIRECTLY>(Level::Debug, LOG_PLACE, "Logger already stopped");
-			return;
-		}
-
-		if (m_timerToSeparate.IsRunning()) {
-			m_timerToSeparate.Stop();
-		}
-
-		constexpr std::string_view stopping{ "Logger is stopping" };
-		if constexpr (MSAPI_LOGGER_DIAGNOSTIC) {
-			// The diagnostic record carries the stop marker, so the announcement is an ordinary write.
-			m_buffers.Write(ReadAction::Undefined, Level::Debug, LOG_PLACE, stopping);
-		}
-
-		m_buffers.SetRunning(false);
-		if constexpr (MSAPI_LOGGER_DIAGNOSTIC) {
-			// Check the format string before Buffers::Write forwards it through its argument pack.
-			constexpr std::format_string<uint64_t, uint64_t, uint64_t, uint64_t> pattern{
-				"Diagnostic statistics:\n{{"
-				"\n\tBuffers write beginning waiting counter     : {}"
-				"\n\tBuffers write beginning waiting nanoseconds : {}"
-				"\n\tBuffers read beginning waiting counter      : {}"
-				"\n\tBuffers read beginning waiting nanoseconds  : {}"
-				"\n}}"
-			};
-			const auto& writeWaits{ m_buffers.GetWriteWaitStatistics() };
-			m_buffers.Write(ReadAction::Stop, Level::Info, LOG_PLACE, pattern, writeWaits.GetCounter(),
-				writeWaits.GetNanoseconds(), m_readWaitStatistics.GetCounter(), m_readWaitStatistics.GetNanoseconds());
-		}
-		else {
-			m_buffers.Write(ReadAction::Stop, Level::Debug, LOG_PLACE, stopping);
-		}
-
-		m_thread.join();
-		const Lock::Atomic::Guard _{ m_directWriteLock };
-		// DIRECTLY also prints the final statistics to std::cout when the file is unavailable.
-		const bool flushConsole{ m_toConsole.load(std::memory_order_acquire) || !m_fd.is_open() || !m_fd.good() };
-		CloseFile();
-		if (flushConsole && std::cout.good()) {
-			try {
-				std::cout.flush();
-				CheckConsole(m_exceptionsCounter);
-			}
-			catch (...) {
-				(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-			}
-		}
-
-		m_isRunning.store(false, std::memory_order_release);
-	}
+	FORCE_INLINE void Stop() noexcept;
 
 	/**************************
 	 * @brief Starts the logger in own pthread if it is not started yet.
@@ -1371,126 +981,7 @@ public:
 	 */
 	template <typename NameType>
 		requires std::is_same_v<std::decay_t<NameType>, std::string> || std::is_convertible_v<NameType, std::string>
-	FORCE_INLINE [[nodiscard]] bool Start(NameType&& name, const std::string_view parentDirectory) noexcept
-	{
-		const Lock::Atomic::Guard _{ m_lifecycleLock };
-
-		if (m_isRunning.load(std::memory_order_acquire)) [[unlikely]] {
-			Write<TO_BUFFER>(Level::Debug, LOG_PLACE, "Logger is already started");
-			return false;
-		}
-
-		const auto level{ m_level.load(std::memory_order_acquire) };
-		if (level < Level::Error || level > Level::Protocol) [[unlikely]] {
-			Write<DIRECTLY>(
-				Level::Warning, LOG_PLACE, "Logger cannot start due to unexpected level: {}", EnumToString(level));
-			return false;
-		}
-
-		if (parentDirectory.empty()) [[unlikely]] {
-			Write<DIRECTLY>(Level::Warning, LOG_PLACE, "Logger cannot start due to empty parent directory");
-			return false;
-		}
-
-		if (!m_buffers.Allocate()) [[unlikely]] {
-			Write<DIRECTLY>(Level::Warning, LOG_PLACE, "Logger cannot start due to buffers are not allocated");
-			return false;
-		}
-
-		const auto toFile{ m_toFile.load(std::memory_order_acquire) };
-		std::string path;
-		try {
-			m_name = std::forward<NameType>(name);
-			if (m_name.empty()) [[unlikely]] {
-				m_name = "Unnamed";
-			}
-
-			m_parentDirectory = std::string{ parentDirectory };
-			if (m_parentDirectory.back() != '/') {
-				m_parentDirectory += '/';
-			}
-
-			if (toFile) {
-				path = OpenFile<NEW>();
-			}
-
-			m_thread = std::thread{ [this]() {
-				m_buffers.SetRunning(true);
-				m_isRunning.store(true, std::memory_order_release);
-				m_isRunning.notify_one();
-
-				while (true) {
-					ReadAction action{};
-					{
-						auto& current{ m_accessor.template GetCurrent<UNSYNCED>() };
-						const typename std::decay_t<decltype(current)>::ReadGuard reader{ current,
-							m_readWaitStatistics };
-						// ReadGuard owns the slot. Only the output streams need synchronization with DIRECTLY.
-						Print(std::string_view{ current.GetBuffer(), current.GetSize() });
-						action = current.GetAction();
-					}
-
-					if (action != ReadAction::Undefined) [[unlikely]] {
-						if (action == ReadAction::Stop) {
-							break;
-						}
-
-						(void)OpenFile<ROTATE>();
-					}
-				}
-
-				Write<DIRECTLY>(Level::Debug, LOG_PLACE,
-					"Logger is stopped, statistics:\n{{"
-					"\n\tWrites counter                : {}"
-					"\n\tReads counter                 : {}"
-					"\n\tSkipped writes counter        : {}"
-					"\n\tExceptions counter            : {}"
-					"\n\tSuppressed exceptions counter : {}"
-					"\n\tBuffers exceptions counter    : {}"
-					"\n}}",
-					m_buffers.GetWritesCounter(), m_accessor.GetCounter(), m_buffers.GetSkippedWritesCounter(),
-					m_exceptionsCounter.load(std::memory_order_acquire),
-					m_suppressedExceptionsCounter.load(std::memory_order_acquire), m_buffers.GetExceptionsCounter());
-			} };
-		}
-		catch (...) {
-			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-			Write<DIRECTLY>(Level::Error, LOG_PLACE, CatchAnyException());
-			const Lock::Atomic::Guard lock{ m_directWriteLock };
-			CloseFile();
-			return false;
-		}
-
-		// Protect race between running the pthread and logger destruction.
-		m_isRunning.wait(false, std::memory_order_acquire);
-
-		if (!path.empty() && m_doSeparateDays.load(std::memory_order_acquire) && !m_timerToSeparate.IsRunning()) {
-			if (!m_timerToSeparate.Start(Timer::GetSecondsToTomorrow(), static_cast<time_t>(SECONDS_IN_DAY),
-					/*instantCall=*/false)) [[unlikely]] {
-				Write<TO_BUFFER>(Level::Warning, LOG_PLACE, "Separate days timer event is failed to start");
-			}
-		}
-
-		Write<TO_BUFFER>(Level::Debug, LOG_PLACE,
-			"Logging loop is started. Logger parameters:\n{{"
-			"\n\tName             : {}"
-			"\n\tParent directory : {}"
-			"\n\tFile path        : {}"
-			"\n\tLevel            : {}"
-			"\n\tTo file          : {}"
-			"\n\tDo separate days : {}"
-			"\n\tTo console       : {}"
-			"\n\tBuffers count    : {}"
-			"\n\tBuffer size      : {}"
-			"\n\tBuffer align     : {}"
-			"\n\tFile buffer size : {}"
-			"\n\tDiagnostic       : {}"
-			"\n}}",
-			m_name, m_parentDirectory, path, EnumToString(m_level.load(std::memory_order_acquire)), toFile,
-			m_doSeparateDays.load(std::memory_order_acquire), m_toConsole.load(std::memory_order_acquire), BuffersCount,
-			BufferSize, BufferAlign, FileBufferSize, bool{ MSAPI_LOGGER_DIAGNOSTIC });
-		return true;
-	}
+	FORCE_INLINE [[nodiscard]] bool Start(NameType&& name, std::string_view parentDirectory) noexcept;
 
 	/**************************
 	 * @locking Is not required.
@@ -1499,7 +990,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] bool IsRunning() const noexcept { return m_isRunning.load(std::memory_order_acquire); }
+	FORCE_INLINE [[nodiscard]] bool IsRunning() const noexcept;
 
 	/**************************
 	 * @locking Is not required.
@@ -1508,10 +999,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] bool GetDoSeparateDays() const noexcept
-	{
-		return m_doSeparateDays.load(std::memory_order_acquire);
-	}
+	FORCE_INLINE [[nodiscard]] bool GetDoSeparateDays() const noexcept;
 
 	/**************************
 	 * @brief Set whether the logger should separate logs by days. Works only when the logger is not running.
@@ -1524,25 +1012,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] bool SetDoSeparateDays(const bool value) noexcept
-	{
-		const Lock::Atomic::TryGuard lifecycleLock{ m_lifecycleLock };
-		if (!lifecycleLock.OwnsLock()) [[unlikely]] {
-			return false;
-		}
-
-		const auto current{ m_doSeparateDays.load(std::memory_order_acquire) };
-		if (current == value) {
-			return true;
-		}
-
-		if (m_isRunning.load(std::memory_order_acquire)) {
-			return false;
-		}
-
-		m_doSeparateDays.store(value, std::memory_order_release);
-		return true;
-	}
+	FORCE_INLINE [[nodiscard]] bool SetDoSeparateDays(bool value) noexcept;
 
 	/**************************
 	 * @locking Is not required.
@@ -1551,7 +1021,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] Level GetLevel() const noexcept { return m_level.load(std::memory_order_acquire); }
+	FORCE_INLINE [[nodiscard]] Level GetLevel() const noexcept;
 
 	/**************************
 	 * @brief Set the logging level. Works on started logger as well.
@@ -1564,19 +1034,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] bool SetLevel(const Level value) noexcept
-	{
-		if (value < Level::Error || value > Level::Protocol) [[unlikely]] {
-			return false;
-		}
-
-		const auto current{ m_level.load(std::memory_order_acquire) };
-		if (value != current) {
-			m_level.store(value, std::memory_order_release);
-		}
-
-		return true;
-	}
+	FORCE_INLINE [[nodiscard]] bool SetLevel(Level value) noexcept;
 
 	/**************************
 	 * @locking Is not required.
@@ -1585,7 +1043,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] bool GetToFile() const noexcept { return m_toFile.load(std::memory_order_acquire); }
+	FORCE_INLINE [[nodiscard]] bool GetToFile() const noexcept;
 
 	/**************************
 	 * @brief Set whether logs should be directed to the file. Works only when the logger is not running.
@@ -1598,25 +1056,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] bool SetToFile(const bool value) noexcept
-	{
-		const Lock::Atomic::TryGuard lifecycleLock{ m_lifecycleLock };
-		if (!lifecycleLock.OwnsLock()) [[unlikely]] {
-			return false;
-		}
-
-		const auto current{ m_toFile.load(std::memory_order_acquire) };
-		if (current == value) {
-			return true;
-		}
-
-		if (m_isRunning.load(std::memory_order_acquire)) {
-			return false;
-		}
-
-		m_toFile.store(value, std::memory_order_release);
-		return true;
-	}
+	FORCE_INLINE [[nodiscard]] bool SetToFile(bool value) noexcept;
 
 	/**************************
 	 * @locking Is not required.
@@ -1625,10 +1065,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] bool GetToConsole() const noexcept
-	{
-		return m_toConsole.load(std::memory_order_acquire);
-	}
+	FORCE_INLINE [[nodiscard]] bool GetToConsole() const noexcept;
 
 	/**************************
 	 * @brief Set whether logs should be directed to the console. Works only when the logger is not running.
@@ -1641,25 +1078,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE [[nodiscard]] bool SetToConsole(const bool value) noexcept
-	{
-		const Lock::Atomic::TryGuard lifecycleLock{ m_lifecycleLock };
-		if (!lifecycleLock.OwnsLock()) [[unlikely]] {
-			return false;
-		}
-
-		const auto current{ m_toConsole.load(std::memory_order_acquire) };
-		if (current == value) {
-			return true;
-		}
-
-		if (m_isRunning.load(std::memory_order_acquire)) {
-			return false;
-		}
-
-		m_toConsole.store(value, std::memory_order_release);
-		return true;
-	}
+	FORCE_INLINE [[nodiscard]] bool SetToConsole(bool value) noexcept;
 
 	/**************************
 	 * @brief Writes a line to std::cout and flushes it without adding a log prefix or writing to the file.
@@ -1672,17 +1091,7 @@ public:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE void WriteToConsole(const std::string_view message) noexcept
-	{
-		const Lock::Atomic::Guard _{ m_directWriteLock };
-		try {
-			std::cout << message << std::endl;
-			CheckConsole(m_exceptionsCounter);
-		}
-		catch (...) {
-			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-		}
-	}
+	FORCE_INLINE void WriteToConsole(std::string_view message) noexcept;
 
 	/**************************
 	 * @brief Writes a log message to the specified destination based on the specified format string pattern and
@@ -1706,56 +1115,8 @@ public:
 	 */
 	template <bool Destination, typename... Ts>
 		requires(sizeof...(Ts) > 0)
-	FORCE_INLINE void Write(const Level level, const std::string_view place, const std::format_string<Ts...>& pattern,
-		Ts&&... args) noexcept
-	{
-		if constexpr (Destination == TO_BUFFER) {
-			m_buffers.Write(ReadAction::Undefined, level, place, pattern, std::forward<Ts>(args)...);
-			return;
-		}
-
-		const Lock::Atomic::Guard _{ m_directWriteLock };
-
-		try {
-			constexpr std::string_view prefixPattern{ "# {} {} {:>7} {} " };
-			const Timer timestamp{};
-			const bool toFile{ m_fd.is_open() && m_fd.good() };
-			if (toFile) {
-				std::format_to(std::ostream_iterator<char>(m_fd), prefixPattern, timestamp, EnumToLogString(level),
-					/*6 is max PID digits on x64 + 1*/ T_PTHREAD_ID, place);
-				std::format_to(std::ostream_iterator<char>(m_fd), pattern, std::forward<Ts>(args)...);
-				m_fd << ".\n";
-				CheckFile("write");
-			}
-
-			if (!toFile || m_toConsole.load(std::memory_order_acquire)) {
-				std::format_to(std::ostream_iterator<char>(std::cout), prefixPattern, timestamp, EnumToLogString(level),
-					/*6 is max PID digits on x64 + 1*/ T_PTHREAD_ID, place);
-				std::format_to(std::ostream_iterator<char>(std::cout), pattern, std::forward<Ts>(args)...);
-				std::cout << ".\n";
-				CheckConsole(m_exceptionsCounter);
-			}
-		}
-		catch (...) {
-			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-			const auto description{ CatchAnyException() };
-
-			try {
-				if (m_fd.is_open() && m_fd.good()) {
-					m_fd << description << ".\n";
-					CheckFile("write");
-				}
-				if (m_toConsole.load(std::memory_order_acquire) || !m_fd.is_open() || !m_fd.good()) {
-					std::cout << description << ".\n";
-					CheckConsole(m_suppressedExceptionsCounter);
-				}
-			}
-			catch (...) {
-				(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-				return;
-			}
-		}
-	}
+	FORCE_INLINE void Write(
+		Level level, std::string_view place, const std::format_string<Ts...>& pattern, Ts&&... args) noexcept;
 
 	/**************************
 	 * @brief Writes a complete log message to the specified destination.
@@ -1775,53 +1136,7 @@ public:
 	 * @todo Add tests coverage.
 	 */
 	template <bool Destination>
-	FORCE_INLINE void Write(const Level level, const std::string_view place, const std::string_view message) noexcept
-	{
-		if constexpr (Destination == TO_BUFFER) {
-			m_buffers.Write(ReadAction::Undefined, level, place, message);
-			return;
-		}
-
-		const Lock::Atomic::Guard _{ m_directWriteLock };
-
-		try {
-			constexpr std::string_view prefixPattern{ "# {} {} {:>7} {} " };
-			const Timer timestamp{};
-			const bool toFile{ m_fd.is_open() && m_fd.good() };
-			if (toFile) {
-				std::format_to(std::ostream_iterator<char>(m_fd), prefixPattern, timestamp, EnumToLogString(level),
-					/*6 is max PID digits on x64 + 1*/ T_PTHREAD_ID, place);
-				m_fd << message << ".\n";
-				CheckFile("write");
-			}
-
-			if (!toFile || m_toConsole.load(std::memory_order_acquire)) {
-				std::format_to(std::ostream_iterator<char>(std::cout), prefixPattern, timestamp, EnumToLogString(level),
-					/*6 is max PID digits on x64 + 1*/ T_PTHREAD_ID, place);
-				std::cout << message << ".\n";
-				CheckConsole(m_exceptionsCounter);
-			}
-		}
-		catch (...) {
-			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-			const auto description{ CatchAnyException() };
-
-			try {
-				if (m_fd.is_open() && m_fd.good()) {
-					m_fd << description << ".\n";
-					CheckFile("write");
-				}
-				if (m_toConsole.load(std::memory_order_acquire) || !m_fd.is_open() || !m_fd.good()) {
-					std::cout << description << ".\n";
-					CheckConsole(m_suppressedExceptionsCounter);
-				}
-			}
-			catch (...) {
-				(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-				return;
-			}
-		}
-	}
+	FORCE_INLINE void Write(Level level, std::string_view place, std::string_view message) noexcept;
 
 private:
 	/**************************
@@ -1833,12 +1148,7 @@ private:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE static void CheckConsole(std::atomic<uint64_t>& counter) noexcept
-	{
-		if (std::cout.fail()) [[unlikely]] {
-			(void)counter.fetch_add(1, std::memory_order_relaxed);
-		}
-	}
+	FORCE_INLINE static void CheckConsole(std::atomic<uint64_t>& counter) noexcept;
 
 	/**************************
 	 * @brief Counts file errors and reports them directly to the console when enabled.
@@ -1851,23 +1161,7 @@ private:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE void CheckFile(const char* operation) noexcept
-	{
-		if (m_fd.fail()) [[unlikely]] {
-			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-			if (!m_toConsole.load(std::memory_order_acquire)) {
-				return;
-			}
-
-			try {
-				std::cout << EXCEPTION_BEGINNING << "File " << operation << " failed for \"" << m_name << "\".\n";
-				CheckConsole(m_suppressedExceptionsCounter);
-			}
-			catch (...) {
-				(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-			}
-		}
-	}
+	FORCE_INLINE void CheckFile(const char* operation) noexcept;
 
 	/**************************
 	 * @brief Closes an open stream and checks for errors while flushing pending data.
@@ -1876,15 +1170,7 @@ private:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE void CloseFile() noexcept
-	{
-		if (m_fd.is_open()) {
-			// Earlier failures were already reported. Check close independently.
-			m_fd.clear();
-			m_fd.close();
-			CheckFile("close");
-		}
-	}
+	FORCE_INLINE void CloseFile() noexcept;
 
 	/**************************
 	 * @brief Opens the next log file, keeping the previous stream on failure.
@@ -1897,64 +1183,7 @@ private:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	template <bool Mode> FORCE_INLINE [[nodiscard]] std::string OpenFile() noexcept
-	{
-		try {
-			std::string path{ m_parentDirectory };
-			if constexpr (Mode == NEW) {
-				if (!IO::HasPath(std::string_view{ path })
-					&& !IO::CreateDir</*Mode=*/0755, /*Buffer=*/512>(std::string_view{ path })) {
-
-					(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-					Write<DIRECTLY>(Level::Warning, LOG_PLACE, "Logger cannot write logs to the directory: {}", path);
-					return {};
-				}
-			}
-
-			auto directoryPathSize{ path.size() };
-			std::format_to(std::back_inserter(path), "{}_{}.log", m_name, Timer{});
-			while ((directoryPathSize = path.find(' ', directoryPathSize)) != std::string::npos) {
-				path[directoryPathSize] = '_';
-			}
-
-			int32_t error{};
-			{
-				const Lock::Atomic::Guard _{ m_directWriteLock };
-				// Flush the old stream before lending its buffer to the next file.
-				if constexpr (Mode == ROTATE) {
-					if (m_fd.good()) {
-						m_fd.flush();
-						CheckFile("flush");
-					}
-				}
-
-				std::ofstream file;
-				file.rdbuf()->pubsetbuf(m_fileBuffer.data(), static_cast<std::streamsize>(FileBufferSize));
-				file.open(path, std::ios::app);
-				if (file.is_open()) {
-					if constexpr (Mode == ROTATE) {
-						CloseFile();
-					}
-
-					m_fd = std::move(file);
-					return path;
-				}
-
-				error = errno;
-			}
-
-			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-			Write<DIRECTLY>(Level::Error, LOG_PLACE, "Cannot open log file: \"{}\", errno: {}, error: \"{}\"", path,
-				error, std::strerror(error));
-		}
-		catch (...) {
-			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-			Write<DIRECTLY>(Level::Error, LOG_PLACE, "Logger cannot write logs to the directory. Exception: {}",
-				CatchAnyException());
-		}
-
-		return {};
-	}
+	template <bool Mode> FORCE_INLINE [[nodiscard]] std::string OpenFile() noexcept;
 
 	/**************************
 	 * @brief Prints a queued record to the file and console if enabled.
@@ -1967,56 +1196,7 @@ private:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE void Print(const std::string_view message) noexcept
-	{
-		const Lock::Atomic::Guard _{ m_directWriteLock };
-		const auto toConsole{ m_toConsole.load(std::memory_order_acquire) };
-		if (m_fd.is_open() && m_fd.good()) {
-			try {
-				m_fd << message << ".\n";
-				CheckFile("write");
-			}
-			catch (...) {
-				(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-				const auto exceptionDescription{ CatchAnyException() };
-
-				try {
-					if (toConsole) {
-						std::cout << EXCEPTION_BEGINNING << exceptionDescription << ".\n";
-						CheckConsole(m_suppressedExceptionsCounter);
-					}
-					m_fd << EXCEPTION_BEGINNING << exceptionDescription << ".\n";
-					CheckFile("write");
-				}
-				catch (...) {
-					(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-				}
-			}
-		}
-
-		if (toConsole) {
-			try {
-				std::cout << message << ".\n";
-				CheckConsole(m_exceptionsCounter);
-			}
-			catch (...) {
-				(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-				const auto exceptionDescription{ CatchAnyException() };
-
-				try {
-					if (m_fd.is_open() && m_fd.good()) {
-						m_fd << EXCEPTION_BEGINNING << exceptionDescription << ".\n";
-						CheckFile("write");
-					}
-					std::cout << EXCEPTION_BEGINNING << exceptionDescription << ".\n";
-					CheckConsole(m_suppressedExceptionsCounter);
-				}
-				catch (...) {
-					(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
-				}
-			}
-		}
-	}
+	FORCE_INLINE void Print(std::string_view message) noexcept;
 
 	// Timer::Event::IHandler
 	/**************************
@@ -2028,27 +1208,7 @@ private:
 	 *
 	 * @todo Add tests coverage.
 	 */
-	FORCE_INLINE void HandleEvent(const Timer::Event& event) final
-	{
-		if (event.GetId() == m_timerToSeparate.GetId()) [[likely]] {
-			if (!IsRunning()) [[unlikely]] {
-				const Lock::Atomic::Guard _{ m_lifecycleLock };
-				Write<DIRECTLY>(
-					Level::Warning, LOG_PLACE, "Separate days timer event is triggered but the logger is not running");
-				return;
-			}
-
-			m_buffers.Write(ReadAction::Rotate, Level::Debug, LOG_PLACE, std::string_view{ "Rotating log file" });
-			return;
-		}
-
-		if (!IsRunning()) {
-			Write<DIRECTLY>(Level::Warning, LOG_PLACE, "Unknown timer event with id {}", event.GetId());
-			return;
-		}
-
-		Write<TO_BUFFER>(Level::Warning, LOG_PLACE, "Unknown timer event with id {}", event.GetId());
-	}
+	FORCE_INLINE void HandleEvent(const Timer::Event& event) final;
 };
 
 constexpr inline uint64_t BUFFERS_COUNT{ 1024 };
@@ -2061,6 +1221,1154 @@ inline Logger<BUFFERS_COUNT, BUFFER_SIZE, BUFFER_ALIGN, FILE_BUFFER_SIZE> logger
 /*---------------------------------------------------------------------------------
 Definitions
 ---------------------------------------------------------------------------------*/
+
+/*---------------------------------------------------------------------------------
+CircleContainer::Accessor
+---------------------------------------------------------------------------------*/
+
+template <typename T, uint64_t Size>
+	requires(Size > 0)
+FORCE_INLINE CircleContainer<T, Size>::Accessor::Accessor(CircleContainer<T, Size>& container) noexcept
+	: m_elements{ container.m_elements }
+{
+}
+
+template <typename T, uint64_t Size>
+	requires(Size > 0)
+FORCE_INLINE [[nodiscard]] std::array<T, Size>& CircleContainer<T, Size>::Accessor::GetElements() const noexcept
+{
+	return m_elements;
+}
+
+template <typename T, uint64_t Size>
+	requires(Size > 0)
+FORCE_INLINE [[nodiscard]] uint64_t CircleContainer<T, Size>::Accessor::GetCounter() const noexcept
+{
+	return m_counter.load(std::memory_order_relaxed);
+}
+
+template <typename T, uint64_t Size>
+	requires(Size > 0)
+template <bool Synced>
+FORCE_INLINE [[nodiscard]] T& CircleContainer<T, Size>::Accessor::GetCurrent() noexcept
+{
+	uint64_t ticket{};
+	return GetCurrent<Synced>(ticket);
+}
+
+template <typename T, uint64_t Size>
+	requires(Size > 0)
+template <bool Synced>
+FORCE_INLINE [[nodiscard]] T& CircleContainer<T, Size>::Accessor::GetCurrent(uint64_t& ticket) noexcept
+{
+	uint64_t position{};
+	if constexpr (Synced) {
+		position = m_counter.fetch_add(1, std::memory_order_relaxed);
+	}
+	else {
+		position = m_counter.load(std::memory_order_relaxed);
+		m_counter.store(position + 1, std::memory_order_relaxed);
+	}
+
+	ticket = position / Size;
+	return m_elements[position % Size];
+}
+
+/*---------------------------------------------------------------------------------
+WaitStatistics
+---------------------------------------------------------------------------------*/
+
+FORCE_INLINE void WaitStatistics::Record(const Timer& start) noexcept
+{
+	(void)m_counter.fetch_add(1, std::memory_order_relaxed);
+	(void)m_nanoseconds.fetch_add(
+		static_cast<uint64_t>(Timer::Duration{ Timer{} - start }.GetNanoseconds()), std::memory_order_relaxed);
+}
+
+FORCE_INLINE [[nodiscard]] uint64_t WaitStatistics::GetCounter() const noexcept
+{
+	return m_counter.load(std::memory_order_acquire);
+}
+
+FORCE_INLINE [[nodiscard]] uint64_t WaitStatistics::GetNanoseconds() const noexcept
+{
+	return m_nanoseconds.load(std::memory_order_acquire);
+}
+
+/*---------------------------------------------------------------------------------
+Buffer::ReadGuard
+---------------------------------------------------------------------------------*/
+
+template <uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BufferSize > 0 && BufferSize % 8 == 0 && BufferAlign > 0 && ((BufferAlign & (BufferAlign - 1)) == 0)
+		&& BufferSize % BufferAlign == 0)
+FORCE_INLINE Buffer<BufferSize, BufferAlign>::ReadGuard::ReadGuard(Buffer& buffer, WaitStatistics& waits) noexcept
+	: m_buffer{ buffer }
+{
+	const auto targetWritesIndex{ m_buffer.m_readsCounter.load(std::memory_order_acquire) };
+
+	if constexpr (MSAPI_LOGGER_DIAGNOSTIC) {
+		const Timer timestamp{};
+		bool waited{};
+		while (true) {
+			const auto writesCounter{ m_buffer.m_writesCounter.load(std::memory_order_acquire) };
+			if (writesCounter > targetWritesIndex) [[likely]] {
+				if (waited) {
+					waits.Record(timestamp);
+				}
+				return;
+			}
+
+			waited = true;
+			m_buffer.m_writesCounter.wait(writesCounter, std::memory_order_acquire);
+		}
+	}
+	else {
+		while (true) {
+			const auto writesCounter{ m_buffer.m_writesCounter.load(std::memory_order_acquire) };
+			if (writesCounter > targetWritesIndex) [[likely]] {
+				return;
+			}
+
+			m_buffer.m_writesCounter.wait(writesCounter, std::memory_order_acquire);
+		}
+	}
+}
+
+template <uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BufferSize > 0 && BufferSize % 8 == 0 && BufferAlign > 0 && ((BufferAlign & (BufferAlign - 1)) == 0)
+		&& BufferSize % BufferAlign == 0)
+FORCE_INLINE Buffer<BufferSize, BufferAlign>::ReadGuard::~ReadGuard() noexcept
+{
+	(void)m_buffer.m_readsCounter.fetch_add(1, std::memory_order_release);
+	m_buffer.m_readsCounter.notify_all();
+}
+
+/*---------------------------------------------------------------------------------
+Buffer::WriteGuard
+---------------------------------------------------------------------------------*/
+
+template <uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BufferSize > 0 && BufferSize % 8 == 0 && BufferAlign > 0 && ((BufferAlign & (BufferAlign - 1)) == 0)
+		&& BufferSize % BufferAlign == 0)
+FORCE_INLINE Buffer<BufferSize, BufferAlign>::WriteGuard::WriteGuard(
+	Buffer& buffer, const uint64_t ticket, WaitStatistics& waits) noexcept
+	: m_buffer{ buffer }
+{
+	if constexpr (MSAPI_LOGGER_DIAGNOSTIC) {
+		const Timer timestamp{};
+		bool waited{};
+
+		while (true) {
+			const auto turn{ m_buffer.m_readsCounter.load(std::memory_order_acquire) };
+			if (turn == ticket) [[likely]] {
+				if (waited) {
+					waits.Record(timestamp);
+				}
+				return;
+			}
+
+			waited = true;
+			m_buffer.m_readsCounter.wait(turn, std::memory_order_acquire);
+		}
+	}
+	else {
+		while (true) {
+			const auto turn{ m_buffer.m_readsCounter.load(std::memory_order_acquire) };
+			if (turn == ticket) [[likely]] {
+				return;
+			}
+
+			m_buffer.m_readsCounter.wait(turn, std::memory_order_acquire);
+		}
+	}
+}
+
+template <uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BufferSize > 0 && BufferSize % 8 == 0 && BufferAlign > 0 && ((BufferAlign & (BufferAlign - 1)) == 0)
+		&& BufferSize % BufferAlign == 0)
+FORCE_INLINE Buffer<BufferSize, BufferAlign>::WriteGuard::~WriteGuard() noexcept
+{
+	(void)m_buffer.m_writesCounter.fetch_add(1, std::memory_order_release);
+	m_buffer.m_writesCounter.notify_one();
+}
+
+/*---------------------------------------------------------------------------------
+Buffer
+---------------------------------------------------------------------------------*/
+
+template <uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BufferSize > 0 && BufferSize % 8 == 0 && BufferAlign > 0 && ((BufferAlign & (BufferAlign - 1)) == 0)
+		&& BufferSize % BufferAlign == 0)
+FORCE_INLINE Buffer<BufferSize, BufferAlign>::~Buffer() noexcept
+{
+	if (m_buffer != nullptr) [[likely]] {
+		free(m_buffer);
+	}
+}
+
+template <uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BufferSize > 0 && BufferSize % 8 == 0 && BufferAlign > 0 && ((BufferAlign & (BufferAlign - 1)) == 0)
+		&& BufferSize % BufferAlign == 0)
+FORCE_INLINE [[nodiscard]] bool Buffer<BufferSize, BufferAlign>::Allocate() noexcept
+{
+	if (m_buffer != nullptr) [[likely]] {
+		return true;
+	}
+
+	m_buffer = static_cast<char*>(aligned_alloc(BufferAlign, BufferSize));
+	return m_buffer != nullptr;
+}
+
+template <uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BufferSize > 0 && BufferSize % 8 == 0 && BufferAlign > 0 && ((BufferAlign & (BufferAlign - 1)) == 0)
+		&& BufferSize % BufferAlign == 0)
+FORCE_INLINE [[nodiscard]] uint64_t Buffer<BufferSize, BufferAlign>::GetSize() const noexcept
+{
+	return m_size;
+}
+
+template <uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BufferSize > 0 && BufferSize % 8 == 0 && BufferAlign > 0 && ((BufferAlign & (BufferAlign - 1)) == 0)
+		&& BufferSize % BufferAlign == 0)
+FORCE_INLINE [[nodiscard]] const char* Buffer<BufferSize, BufferAlign>::GetBuffer() const noexcept
+{
+	return m_buffer;
+}
+
+template <uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BufferSize > 0 && BufferSize % 8 == 0 && BufferAlign > 0 && ((BufferAlign & (BufferAlign - 1)) == 0)
+		&& BufferSize % BufferAlign == 0)
+FORCE_INLINE [[nodiscard]] ReadAction Buffer<BufferSize, BufferAlign>::GetAction() const noexcept
+{
+	return m_action;
+}
+
+template <uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BufferSize > 0 && BufferSize % 8 == 0 && BufferAlign > 0 && ((BufferAlign & (BufferAlign - 1)) == 0)
+		&& BufferSize % BufferAlign == 0)
+FORCE_INLINE [[nodiscard]] uint64_t Buffer<BufferSize, BufferAlign>::GetWritesCounter() const noexcept
+{
+	return m_writesCounter.load(std::memory_order_relaxed);
+}
+
+template <uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BufferSize > 0 && BufferSize % 8 == 0 && BufferAlign > 0 && ((BufferAlign & (BufferAlign - 1)) == 0)
+		&& BufferSize % BufferAlign == 0)
+template <typename Accessor, typename... Ts>
+FORCE_INLINE void Buffer<BufferSize, BufferAlign>::Write(Accessor& accessor, const uint64_t ticket,
+	WaitStatistics& waits, std::atomic<uint64_t>& exceptionsCounter, const ReadAction action, const Level level,
+	const std::string_view place,
+	const std::conditional_t<sizeof...(Ts) == 0, std::string_view, std::format_string<Ts...>>& message,
+	Ts&&... args) noexcept
+{
+	constexpr std::string_view noSpace{ "No space for the next UTF-8 code point after the log prefix" };
+	std::optional<std::string> formatted;
+	std::string_view remaining;
+	uint64_t prefixSize{};
+	{
+		const WriteGuard _{ *this, ticket, waits };
+		m_action = action;
+		try {
+			const auto prefix{ std::format_to_n(m_buffer, BufferSize, "# {} {} {:>7} {} ", Timer{},
+				EnumToLogString(level), /*6 is max PID digits on x64 + 1*/ T_PTHREAD_ID, place) };
+			prefixSize = static_cast<uint64_t>(prefix.size);
+			if (prefixSize > BufferSize) [[unlikely]] {
+				WriteException(exceptionsCounter, "Log prefix exceeds the buffer size");
+				return;
+			}
+
+			const auto capacity{ BufferSize - prefixSize };
+			if constexpr (sizeof...(Ts) == 0) {
+				remaining = message;
+			}
+			else {
+				const auto result{ std::format_to_n(
+					prefix.out, static_cast<int64_t>(capacity), message, std::forward<Ts>(args)...) };
+				if (static_cast<uint64_t>(result.size) <= capacity) [[likely]] {
+					m_size = static_cast<uint64_t>(result.out - m_buffer);
+					return;
+				}
+
+				// format_to_n reports the full length but discards the tail. Never mix two formatter results.
+				formatted.emplace();
+				formatted->reserve(static_cast<uint64_t>(result.size));
+				std::format_to(std::back_inserter(*formatted), message, std::forward<Ts>(args)...);
+				remaining = *formatted;
+			}
+
+			// Second formatting can fit into the buffer.
+			if (remaining.size() <= capacity) [[likely]] {
+				if (!remaining.empty()) {
+					memcpy(prefix.out, remaining.data(), remaining.size());
+				}
+				m_size = prefixSize + remaining.size();
+				return;
+			}
+
+			const auto size{ GetPartSize(remaining, capacity) };
+			if (size == 0) [[unlikely]] {
+				WriteException(exceptionsCounter, noSpace);
+				return;
+			}
+
+			// The reader can release this slot for reuse as soon as the guard publishes it.
+			memcpy(T_THREAD_BUFFER<BufferSize>, m_buffer, prefixSize);
+			memcpy(prefix.out, remaining.data(), size);
+			remaining.remove_prefix(size);
+			m_size = prefixSize + size;
+			m_action = ReadAction::Undefined;
+		}
+		catch (...) {
+			WriteException(exceptionsCounter, CatchAnyException());
+			return;
+		}
+	}
+
+	const auto capacity{ BufferSize - prefixSize };
+	while (!remaining.empty()) {
+		uint64_t nextTicket{};
+		auto& next{ accessor.template GetCurrent<SYNCED>(nextTicket) };
+		const WriteGuard _{ next, nextTicket, waits };
+		const auto size{ GetPartSize(remaining, capacity) };
+		if (size == 0) [[unlikely]] {
+			next.m_action = action;
+			next.WriteException(exceptionsCounter, noSpace);
+			return;
+		}
+
+		memcpy(next.m_buffer, T_THREAD_BUFFER<BufferSize>, prefixSize);
+		memcpy(next.m_buffer + prefixSize, remaining.data(), size);
+		next.m_size = prefixSize + size;
+		remaining.remove_prefix(size);
+		next.m_action = remaining.empty() ? action : ReadAction::Undefined;
+	}
+}
+
+template <uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BufferSize > 0 && BufferSize % 8 == 0 && BufferAlign > 0 && ((BufferAlign & (BufferAlign - 1)) == 0)
+		&& BufferSize % BufferAlign == 0)
+FORCE_INLINE [[nodiscard]] uint64_t Buffer<BufferSize, BufferAlign>::GetPartSize(
+	const std::string_view message, const uint64_t capacity) noexcept
+{
+	if (message.size() <= capacity) {
+		return message.size();
+	}
+
+	// The next part must not start with a UTF-8 continuation byte (10xxxxxx).
+	auto size{ capacity };
+	while ((static_cast<uint8_t>(message[size]) & 0xC0) == 0x80) {
+		// More than three continuation bytes cannot belong to one code point. Keep the original byte split.
+		if (size == 0 || capacity - size == 3) [[unlikely]] {
+			return capacity;
+		}
+		--size;
+	}
+	return size;
+}
+
+template <uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BufferSize > 0 && BufferSize % 8 == 0 && BufferAlign > 0 && ((BufferAlign & (BufferAlign - 1)) == 0)
+		&& BufferSize % BufferAlign == 0)
+FORCE_INLINE void Buffer<BufferSize, BufferAlign>::WriteException(
+	std::atomic<uint64_t>& exceptionsCounter, const std::string_view description) noexcept
+{
+	(void)exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+	constexpr auto prefixSize{ std::min(BufferSize, EXCEPTION_BEGINNING.size()) };
+	memcpy(m_buffer, EXCEPTION_BEGINNING.data(), prefixSize);
+	const auto size{ GetPartSize(description, BufferSize - prefixSize) };
+	if (size != 0) {
+		memcpy(m_buffer + prefixSize, description.data(), size);
+	}
+	m_size = prefixSize + size;
+}
+
+/*---------------------------------------------------------------------------------
+Buffers::BusyWriterGuard
+---------------------------------------------------------------------------------*/
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BuffersCount > 0)
+FORCE_INLINE Buffers<BuffersCount, BufferSize, BufferAlign>::BusyWriterGuard::BusyWriterGuard(Buffers& buffers) noexcept
+	: m_buffers{ buffers }
+	// Friendship access. Keep the same counter for the entire message, including all continuations.
+	, m_count{ buffers.m_groups[static_cast<uint64_t>(T_PTHREAD_ID) % GROUP_COUNT].m_count }
+{
+	// Registration must precede the flag check so Stop() can account for a writer paused between them.
+	(void)m_count.fetch_add(ONE_WRITER, std::memory_order_acquire);
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BuffersCount > 0)
+FORCE_INLINE Buffers<BuffersCount, BufferSize, BufferAlign>::BusyWriterGuard::~BusyWriterGuard() noexcept
+{
+	const auto state{ m_count.fetch_sub(ONE_WRITER, std::memory_order_release) };
+	if (state == (WAITING | ONE_WRITER)) [[unlikely]] {
+		m_count.notify_one();
+	}
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BuffersCount > 0)
+FORCE_INLINE [[nodiscard]] bool Buffers<BuffersCount, BufferSize, BufferAlign>::BusyWriterGuard::CanWrite(
+	const ReadAction action) const noexcept
+{
+	const auto flags{ m_buffers.m_state.load(std::memory_order_acquire) };
+	return (flags & ALLOCATED) != 0 && ((flags & RUNNING) != 0 || action == ReadAction::Stop);
+}
+
+/*---------------------------------------------------------------------------------
+Buffers
+---------------------------------------------------------------------------------*/
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BuffersCount > 0)
+FORCE_INLINE [[nodiscard]] bool Buffers<BuffersCount, BufferSize, BufferAlign>::Allocate() noexcept
+{
+	if ((m_state.load(std::memory_order_acquire) & ALLOCATED) != 0) {
+		return true;
+	}
+
+	for (auto& buffer : m_accessor.GetElements()) {
+		if (!buffer.Allocate()) [[unlikely]] {
+			return false;
+		}
+	}
+
+	(void)m_state.fetch_or(ALLOCATED, std::memory_order_release);
+	return true;
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BuffersCount > 0)
+FORCE_INLINE void Buffers<BuffersCount, BufferSize, BufferAlign>::SetRunning(const bool running) noexcept
+{
+	if (running) {
+		(void)m_state.fetch_or(RUNNING, std::memory_order_release);
+		return;
+	}
+
+	(void)m_state.fetch_and(~RUNNING, std::memory_order_release);
+	constexpr uint32_t spinCount{ 16 };
+	for (auto& group : m_groups) {
+		// Friendship access.
+		auto& count{ group.m_count };
+
+		// Publish closure even for idle groups. Add WAITING to the old value returned by fetch_or.
+		auto state{ count.fetch_or(WAITING, std::memory_order_acq_rel) | WAITING };
+
+		// Spin briefly for short writes, then let the last writer in this group wake us.
+		uint32_t spin{};
+		while (state != WAITING) {
+			if (spin < spinCount) {
+				++spin;
+			}
+			else {
+				count.wait(state, std::memory_order_relaxed);
+			}
+			state = count.load(std::memory_order_acquire);
+		}
+
+		// A rejected write can register after the zero check. Preserve its count when clearing WAITING.
+		(void)count.fetch_and(~WAITING, std::memory_order_release);
+	}
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BuffersCount > 0)
+FORCE_INLINE [[nodiscard]] uint64_t Buffers<BuffersCount, BufferSize, BufferAlign>::GetWritesCounter() const noexcept
+{
+	uint64_t total{};
+	for (const auto& buffer : m_accessor.GetElements()) {
+		total += buffer.GetWritesCounter();
+	}
+
+	return total;
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BuffersCount > 0)
+FORCE_INLINE [[nodiscard]] uint64_t
+Buffers<BuffersCount, BufferSize, BufferAlign>::GetSkippedWritesCounter() const noexcept
+{
+	return m_skippedWritesCounter.load(std::memory_order_relaxed);
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BuffersCount > 0)
+FORCE_INLINE [[nodiscard]] uint64_t
+Buffers<BuffersCount, BufferSize, BufferAlign>::GetExceptionsCounter() const noexcept
+{
+	return m_exceptionsCounter.load(std::memory_order_acquire);
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BuffersCount > 0)
+FORCE_INLINE [[nodiscard]] const WaitStatistics&
+Buffers<BuffersCount, BufferSize, BufferAlign>::GetWriteWaitStatistics() const noexcept
+{
+	return m_writeWaitStatistics;
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BuffersCount > 0)
+FORCE_INLINE CircleContainer<Buffer<BufferSize, BufferAlign>, BuffersCount>&
+Buffers<BuffersCount, BufferSize, BufferAlign>::GetContainer() noexcept
+{
+	return m_container;
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign>
+	requires(BuffersCount > 0)
+template <typename... Args>
+inline void Buffers<BuffersCount, BufferSize, BufferAlign>::Write(const ReadAction action, Args&&... args) noexcept
+{
+	const BusyWriterGuard writer{ *this };
+	if (!writer.CanWrite(action)) [[unlikely]] {
+		m_skippedWritesCounter.fetch_add(1, std::memory_order_relaxed);
+		return;
+	}
+
+	uint64_t ticket{};
+	auto& buffer{ m_accessor.template GetCurrent<SYNCED>(ticket) };
+	buffer.Write(m_accessor, ticket, m_writeWaitStatistics, m_exceptionsCounter, action, std::forward<Args>(args)...);
+}
+
+/*---------------------------------------------------------------------------------
+Logger
+---------------------------------------------------------------------------------*/
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::Logger() noexcept
+{
+	std::ios_base::sync_with_stdio(false);
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::~Logger() noexcept
+{
+	if (IsRunning()) {
+		// Read/Write lock inside.
+		Stop();
+	}
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::Stop() noexcept
+{
+	const Lock::Atomic::Guard _{ m_lifecycleLock };
+
+	if (!m_isRunning.load(std::memory_order_acquire)) [[unlikely]] {
+		Write<DIRECTLY>(Level::Debug, LOG_PLACE, "Logger already stopped");
+		return;
+	}
+
+	if (m_timerToSeparate.IsRunning()) {
+		m_timerToSeparate.Stop();
+	}
+
+	constexpr std::string_view stopping{ "Logger is stopping" };
+	if constexpr (MSAPI_LOGGER_DIAGNOSTIC) {
+		// The diagnostic record carries the stop marker, so the announcement is an ordinary write.
+		m_buffers.Write(ReadAction::Undefined, Level::Debug, LOG_PLACE, stopping);
+	}
+
+	m_buffers.SetRunning(false);
+	if constexpr (MSAPI_LOGGER_DIAGNOSTIC) {
+		// Check the format string before Buffers::Write forwards it through its argument pack.
+		constexpr std::format_string<uint64_t, uint64_t, uint64_t, uint64_t> pattern{
+			"Diagnostic statistics:\n{{"
+			"\n\tBuffers write beginning waiting counter     : {}"
+			"\n\tBuffers write beginning waiting nanoseconds : {}"
+			"\n\tBuffers read beginning waiting counter      : {}"
+			"\n\tBuffers read beginning waiting nanoseconds  : {}"
+			"\n}}"
+		};
+		const auto& writeWaits{ m_buffers.GetWriteWaitStatistics() };
+		m_buffers.Write(ReadAction::Stop, Level::Info, LOG_PLACE, pattern, writeWaits.GetCounter(),
+			writeWaits.GetNanoseconds(), m_readWaitStatistics.GetCounter(), m_readWaitStatistics.GetNanoseconds());
+	}
+	else {
+		m_buffers.Write(ReadAction::Stop, Level::Debug, LOG_PLACE, stopping);
+	}
+
+	m_thread.join();
+	const Lock::Atomic::Guard _{ m_directWriteLock };
+	// DIRECTLY also prints the final statistics to std::cout when the file is unavailable.
+	const bool flushConsole{ m_toConsole.load(std::memory_order_acquire) || !m_fd.is_open() || !m_fd.good() };
+	CloseFile();
+	if (flushConsole && std::cout.good()) {
+		try {
+			std::cout.flush();
+			CheckConsole(m_exceptionsCounter);
+		}
+		catch (...) {
+			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+		}
+	}
+
+	m_isRunning.store(false, std::memory_order_release);
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+template <typename NameType>
+	requires std::is_same_v<std::decay_t<NameType>, std::string> || std::is_convertible_v<NameType, std::string>
+FORCE_INLINE [[nodiscard]] bool Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::Start(
+	NameType&& name, const std::string_view parentDirectory) noexcept
+{
+	const Lock::Atomic::Guard _{ m_lifecycleLock };
+
+	if (m_isRunning.load(std::memory_order_acquire)) [[unlikely]] {
+		Write<TO_BUFFER>(Level::Debug, LOG_PLACE, "Logger is already started");
+		return false;
+	}
+
+	const auto level{ m_level.load(std::memory_order_acquire) };
+	if (level < Level::Error || level > Level::Protocol) [[unlikely]] {
+		Write<DIRECTLY>(
+			Level::Warning, LOG_PLACE, "Logger cannot start due to unexpected level: {}", EnumToString(level));
+		return false;
+	}
+
+	if (parentDirectory.empty()) [[unlikely]] {
+		Write<DIRECTLY>(Level::Warning, LOG_PLACE, "Logger cannot start due to empty parent directory");
+		return false;
+	}
+
+	if (!m_buffers.Allocate()) [[unlikely]] {
+		Write<DIRECTLY>(Level::Warning, LOG_PLACE, "Logger cannot start due to buffers are not allocated");
+		return false;
+	}
+
+	const auto toFile{ m_toFile.load(std::memory_order_acquire) };
+	std::string path;
+	try {
+		m_name = std::forward<NameType>(name);
+		if (m_name.empty()) [[unlikely]] {
+			m_name = "Unnamed";
+		}
+
+		m_parentDirectory = std::string{ parentDirectory };
+		if (m_parentDirectory.back() != '/') {
+			m_parentDirectory += '/';
+		}
+
+		if (toFile) {
+			path = OpenFile<NEW>();
+		}
+
+		m_thread = std::thread{ [this]() {
+			m_buffers.SetRunning(true);
+			m_isRunning.store(true, std::memory_order_release);
+			m_isRunning.notify_one();
+
+			while (true) {
+				ReadAction action{};
+				{
+					auto& current{ m_accessor.template GetCurrent<UNSYNCED>() };
+					const typename std::decay_t<decltype(current)>::ReadGuard reader{ current, m_readWaitStatistics };
+					// ReadGuard owns the slot. Only the output streams need synchronization with DIRECTLY.
+					Print(std::string_view{ current.GetBuffer(), current.GetSize() });
+					action = current.GetAction();
+				}
+
+				if (action != ReadAction::Undefined) [[unlikely]] {
+					if (action == ReadAction::Stop) {
+						break;
+					}
+
+					(void)OpenFile<ROTATE>();
+				}
+			}
+
+			Write<DIRECTLY>(Level::Debug, LOG_PLACE,
+				"Logger is stopped, statistics:\n{{"
+				"\n\tWrites counter                : {}"
+				"\n\tReads counter                 : {}"
+				"\n\tSkipped writes counter        : {}"
+				"\n\tExceptions counter            : {}"
+				"\n\tSuppressed exceptions counter : {}"
+				"\n\tBuffers exceptions counter    : {}"
+				"\n}}",
+				m_buffers.GetWritesCounter(), m_accessor.GetCounter(), m_buffers.GetSkippedWritesCounter(),
+				m_exceptionsCounter.load(std::memory_order_acquire),
+				m_suppressedExceptionsCounter.load(std::memory_order_acquire), m_buffers.GetExceptionsCounter());
+		} };
+	}
+	catch (...) {
+		(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+		Write<DIRECTLY>(Level::Error, LOG_PLACE, CatchAnyException());
+		const Lock::Atomic::Guard lock{ m_directWriteLock };
+		CloseFile();
+		return false;
+	}
+
+	// Protect race between running the pthread and logger destruction.
+	m_isRunning.wait(false, std::memory_order_acquire);
+
+	if (!path.empty() && m_doSeparateDays.load(std::memory_order_acquire) && !m_timerToSeparate.IsRunning()) {
+		if (!m_timerToSeparate.Start(Timer::GetSecondsToTomorrow(), static_cast<time_t>(SECONDS_IN_DAY),
+				/*instantCall=*/false)) [[unlikely]] {
+			Write<TO_BUFFER>(Level::Warning, LOG_PLACE, "Separate days timer event is failed to start");
+		}
+	}
+
+	Write<TO_BUFFER>(Level::Debug, LOG_PLACE,
+		"Logging loop is started. Logger parameters:\n{{"
+		"\n\tName             : {}"
+		"\n\tParent directory : {}"
+		"\n\tFile path        : {}"
+		"\n\tLevel            : {}"
+		"\n\tTo file          : {}"
+		"\n\tDo separate days : {}"
+		"\n\tTo console       : {}"
+		"\n\tBuffers count    : {}"
+		"\n\tBuffer size      : {}"
+		"\n\tBuffer align     : {}"
+		"\n\tFile buffer size : {}"
+		"\n\tDiagnostic       : {}"
+		"\n}}",
+		m_name, m_parentDirectory, path, EnumToString(m_level.load(std::memory_order_acquire)), toFile,
+		m_doSeparateDays.load(std::memory_order_acquire), m_toConsole.load(std::memory_order_acquire), BuffersCount,
+		BufferSize, BufferAlign, FileBufferSize, bool{ MSAPI_LOGGER_DIAGNOSTIC });
+	return true;
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE [[nodiscard]] bool
+Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::IsRunning() const noexcept
+{
+	return m_isRunning.load(std::memory_order_acquire);
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE [[nodiscard]] bool
+Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::GetDoSeparateDays() const noexcept
+{
+	return m_doSeparateDays.load(std::memory_order_acquire);
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE [[nodiscard]] bool Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::SetDoSeparateDays(
+	const bool value) noexcept
+{
+	const Lock::Atomic::TryGuard lifecycleLock{ m_lifecycleLock };
+	if (!lifecycleLock.OwnsLock()) [[unlikely]] {
+		return false;
+	}
+
+	const auto current{ m_doSeparateDays.load(std::memory_order_acquire) };
+	if (current == value) {
+		return true;
+	}
+
+	if (m_isRunning.load(std::memory_order_acquire)) {
+		return false;
+	}
+
+	m_doSeparateDays.store(value, std::memory_order_release);
+	return true;
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE [[nodiscard]] Level
+Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::GetLevel() const noexcept
+{
+	return m_level.load(std::memory_order_acquire);
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE [[nodiscard]] bool Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::SetLevel(
+	const Level value) noexcept
+{
+	if (value < Level::Error || value > Level::Protocol) [[unlikely]] {
+		return false;
+	}
+
+	const auto current{ m_level.load(std::memory_order_acquire) };
+	if (value != current) {
+		m_level.store(value, std::memory_order_release);
+	}
+
+	return true;
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE [[nodiscard]] bool
+Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::GetToFile() const noexcept
+{
+	return m_toFile.load(std::memory_order_acquire);
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE [[nodiscard]] bool Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::SetToFile(
+	const bool value) noexcept
+{
+	const Lock::Atomic::TryGuard lifecycleLock{ m_lifecycleLock };
+	if (!lifecycleLock.OwnsLock()) [[unlikely]] {
+		return false;
+	}
+
+	const auto current{ m_toFile.load(std::memory_order_acquire) };
+	if (current == value) {
+		return true;
+	}
+
+	if (m_isRunning.load(std::memory_order_acquire)) {
+		return false;
+	}
+
+	m_toFile.store(value, std::memory_order_release);
+	return true;
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE [[nodiscard]] bool
+Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::GetToConsole() const noexcept
+{
+	return m_toConsole.load(std::memory_order_acquire);
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE [[nodiscard]] bool Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::SetToConsole(
+	const bool value) noexcept
+{
+	const Lock::Atomic::TryGuard lifecycleLock{ m_lifecycleLock };
+	if (!lifecycleLock.OwnsLock()) [[unlikely]] {
+		return false;
+	}
+
+	const auto current{ m_toConsole.load(std::memory_order_acquire) };
+	if (current == value) {
+		return true;
+	}
+
+	if (m_isRunning.load(std::memory_order_acquire)) {
+		return false;
+	}
+
+	m_toConsole.store(value, std::memory_order_release);
+	return true;
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::WriteToConsole(
+	const std::string_view message) noexcept
+{
+	const Lock::Atomic::Guard _{ m_directWriteLock };
+	try {
+		std::cout << message << std::endl;
+		CheckConsole(m_exceptionsCounter);
+	}
+	catch (...) {
+		(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+	}
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+template <bool Destination, typename... Ts>
+	requires(sizeof...(Ts) > 0)
+FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::Write(
+	const Level level, const std::string_view place, const std::format_string<Ts...>& pattern, Ts&&... args) noexcept
+{
+	if constexpr (Destination == TO_BUFFER) {
+		m_buffers.Write(ReadAction::Undefined, level, place, pattern, std::forward<Ts>(args)...);
+		return;
+	}
+
+	const Lock::Atomic::Guard _{ m_directWriteLock };
+
+	try {
+		constexpr std::string_view prefixPattern{ "# {} {} {:>7} {} " };
+		const Timer timestamp{};
+		const bool toFile{ m_fd.is_open() && m_fd.good() };
+		if (toFile) {
+			std::format_to(std::ostream_iterator<char>(m_fd), prefixPattern, timestamp, EnumToLogString(level),
+				/*6 is max PID digits on x64 + 1*/ T_PTHREAD_ID, place);
+			std::format_to(std::ostream_iterator<char>(m_fd), pattern, std::forward<Ts>(args)...);
+			m_fd << ".\n";
+			CheckFile("write");
+		}
+
+		if (!toFile || m_toConsole.load(std::memory_order_acquire)) {
+			std::format_to(std::ostream_iterator<char>(std::cout), prefixPattern, timestamp, EnumToLogString(level),
+				/*6 is max PID digits on x64 + 1*/ T_PTHREAD_ID, place);
+			std::format_to(std::ostream_iterator<char>(std::cout), pattern, std::forward<Ts>(args)...);
+			std::cout << ".\n";
+			CheckConsole(m_exceptionsCounter);
+		}
+	}
+	catch (...) {
+		(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+		const auto description{ CatchAnyException() };
+
+		try {
+			if (m_fd.is_open() && m_fd.good()) {
+				m_fd << description << ".\n";
+				CheckFile("write");
+			}
+			if (m_toConsole.load(std::memory_order_acquire) || !m_fd.is_open() || !m_fd.good()) {
+				std::cout << description << ".\n";
+				CheckConsole(m_suppressedExceptionsCounter);
+			}
+		}
+		catch (...) {
+			(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+			return;
+		}
+	}
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+template <bool Destination>
+FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::Write(
+	const Level level, const std::string_view place, const std::string_view message) noexcept
+{
+	if constexpr (Destination == TO_BUFFER) {
+		m_buffers.Write(ReadAction::Undefined, level, place, message);
+		return;
+	}
+
+	const Lock::Atomic::Guard _{ m_directWriteLock };
+
+	try {
+		constexpr std::string_view prefixPattern{ "# {} {} {:>7} {} " };
+		const Timer timestamp{};
+		const bool toFile{ m_fd.is_open() && m_fd.good() };
+		if (toFile) {
+			std::format_to(std::ostream_iterator<char>(m_fd), prefixPattern, timestamp, EnumToLogString(level),
+				/*6 is max PID digits on x64 + 1*/ T_PTHREAD_ID, place);
+			m_fd << message << ".\n";
+			CheckFile("write");
+		}
+
+		if (!toFile || m_toConsole.load(std::memory_order_acquire)) {
+			std::format_to(std::ostream_iterator<char>(std::cout), prefixPattern, timestamp, EnumToLogString(level),
+				/*6 is max PID digits on x64 + 1*/ T_PTHREAD_ID, place);
+			std::cout << message << ".\n";
+			CheckConsole(m_exceptionsCounter);
+		}
+	}
+	catch (...) {
+		(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+		const auto description{ CatchAnyException() };
+
+		try {
+			if (m_fd.is_open() && m_fd.good()) {
+				m_fd << description << ".\n";
+				CheckFile("write");
+			}
+			if (m_toConsole.load(std::memory_order_acquire) || !m_fd.is_open() || !m_fd.good()) {
+				std::cout << description << ".\n";
+				CheckConsole(m_suppressedExceptionsCounter);
+			}
+		}
+		catch (...) {
+			(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+			return;
+		}
+	}
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::CheckConsole(
+	std::atomic<uint64_t>& counter) noexcept
+{
+	if (std::cout.fail()) [[unlikely]] {
+		(void)counter.fetch_add(1, std::memory_order_relaxed);
+	}
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::CheckFile(
+	const char* operation) noexcept
+{
+	if (m_fd.fail()) [[unlikely]] {
+		(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+		if (!m_toConsole.load(std::memory_order_acquire)) {
+			return;
+		}
+
+		try {
+			std::cout << EXCEPTION_BEGINNING << "File " << operation << " failed for \"" << m_name << "\".\n";
+			CheckConsole(m_suppressedExceptionsCounter);
+		}
+		catch (...) {
+			(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+		}
+	}
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::CloseFile() noexcept
+{
+	if (m_fd.is_open()) {
+		// Earlier failures were already reported. Check close independently.
+		m_fd.clear();
+		m_fd.close();
+		CheckFile("close");
+	}
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+template <bool Mode>
+FORCE_INLINE [[nodiscard]] std::string
+Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::OpenFile() noexcept
+{
+	try {
+		std::string path{ m_parentDirectory };
+		if constexpr (Mode == NEW) {
+			if (!IO::HasPath(std::string_view{ path })
+				&& !IO::CreateDir</*Mode=*/0755, /*Buffer=*/512>(std::string_view{ path })) {
+
+				(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+				Write<DIRECTLY>(Level::Warning, LOG_PLACE, "Logger cannot write logs to the directory: {}", path);
+				return {};
+			}
+		}
+
+		auto directoryPathSize{ path.size() };
+		std::format_to(std::back_inserter(path), "{}_{}.log", m_name, Timer{});
+		while ((directoryPathSize = path.find(' ', directoryPathSize)) != std::string::npos) {
+			path[directoryPathSize] = '_';
+		}
+
+		int32_t error{};
+		{
+			const Lock::Atomic::Guard _{ m_directWriteLock };
+			// Flush the old stream before lending its buffer to the next file.
+			if constexpr (Mode == ROTATE) {
+				if (m_fd.good()) {
+					m_fd.flush();
+					CheckFile("flush");
+				}
+			}
+
+			std::ofstream file;
+			file.rdbuf()->pubsetbuf(m_fileBuffer.data(), static_cast<std::streamsize>(FileBufferSize));
+			file.open(path, std::ios::app);
+			if (file.is_open()) {
+				if constexpr (Mode == ROTATE) {
+					CloseFile();
+				}
+
+				m_fd = std::move(file);
+				return path;
+			}
+
+			error = errno;
+		}
+
+		(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+		Write<DIRECTLY>(Level::Error, LOG_PLACE, "Cannot open log file: \"{}\", errno: {}, error: \"{}\"", path, error,
+			std::strerror(error));
+	}
+	catch (...) {
+		(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+		Write<DIRECTLY>(
+			Level::Error, LOG_PLACE, "Logger cannot write logs to the directory. Exception: {}", CatchAnyException());
+	}
+
+	return {};
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::Print(
+	const std::string_view message) noexcept
+{
+	const Lock::Atomic::Guard _{ m_directWriteLock };
+	const auto toConsole{ m_toConsole.load(std::memory_order_acquire) };
+	if (m_fd.is_open() && m_fd.good()) {
+		try {
+			m_fd << message << ".\n";
+			CheckFile("write");
+		}
+		catch (...) {
+			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+			const auto exceptionDescription{ CatchAnyException() };
+
+			try {
+				if (toConsole) {
+					std::cout << EXCEPTION_BEGINNING << exceptionDescription << ".\n";
+					CheckConsole(m_suppressedExceptionsCounter);
+				}
+				m_fd << EXCEPTION_BEGINNING << exceptionDescription << ".\n";
+				CheckFile("write");
+			}
+			catch (...) {
+				(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+	}
+
+	if (toConsole) {
+		try {
+			std::cout << message << ".\n";
+			CheckConsole(m_exceptionsCounter);
+		}
+		catch (...) {
+			(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+			const auto exceptionDescription{ CatchAnyException() };
+
+			try {
+				if (m_fd.is_open() && m_fd.good()) {
+					m_fd << EXCEPTION_BEGINNING << exceptionDescription << ".\n";
+					CheckFile("write");
+				}
+				std::cout << EXCEPTION_BEGINNING << exceptionDescription << ".\n";
+				CheckConsole(m_suppressedExceptionsCounter);
+			}
+			catch (...) {
+				(void)m_suppressedExceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+	}
+}
+
+template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
+	requires(FileBufferSize > 0)
+FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::HandleEvent(const Timer::Event& event)
+{
+	if (event.GetId() == m_timerToSeparate.GetId()) [[likely]] {
+		if (!IsRunning()) [[unlikely]] {
+			const Lock::Atomic::Guard _{ m_lifecycleLock };
+			Write<DIRECTLY>(
+				Level::Warning, LOG_PLACE, "Separate days timer event is triggered but the logger is not running");
+			return;
+		}
+
+		m_buffers.Write(ReadAction::Rotate, Level::Debug, LOG_PLACE, std::string_view{ "Rotating log file" });
+		return;
+	}
+
+	if (!IsRunning()) {
+		Write<DIRECTLY>(Level::Warning, LOG_PLACE, "Unknown timer event with id {}", event.GetId());
+		return;
+	}
+
+	Write<TO_BUFFER>(Level::Warning, LOG_PLACE, "Unknown timer event with id {}", event.GetId());
+}
 
 /*---------------------------------------------------------------------------------
 Free
@@ -2139,6 +2447,27 @@ FORCE_INLINE [[nodiscard]] std::string_view CatchAnyException() noexcept
 	}
 }
 
+FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(const ReadAction value) noexcept
+{
+	static_assert(U(ReadAction::Max) == 3, "Absence of read action enum transcription");
+
+	switch (value) {
+	case ReadAction::Undefined:
+		return "Undefined";
+	case ReadAction::Rotate:
+		return "Rotate";
+	case ReadAction::Stop:
+		return "Stop";
+	case ReadAction::Max:
+		return "Max";
+	default:
+		if !consteval {
+			LOG_ERROR("Unknown log read action: {}", U(value));
+		}
+		return "Unknown";
+	}
+}
+
 FORCE_INLINE [[nodiscard]] bool IsLevelEnabled(const Level level) noexcept
 {
 	return level >= Level::Error && level <= logger.GetLevel();
@@ -2161,7 +2490,7 @@ FORCE_INLINE void WriteLog(const Level level, const std::string_view place, cons
 
 } // namespace MSAPI
 
-template <typename T> FORCE_INLINE std::string _S(const T x)
+template <typename T> FORCE_INLINE [[nodiscard]] std::string _S(const T x)
 {
 #define suppress
 #pragma GCC diagnostic push
