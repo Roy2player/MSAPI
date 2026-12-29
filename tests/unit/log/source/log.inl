@@ -25,6 +25,7 @@
  * 6. Direct output remains available when both buffered destinations are disabled.
  * 7. The logger handles both throwing and nonthrowing console errors and preserves the caller's settings.
  * 8. A write failure closes the file immediately and a restart restores file output.
+ * 9. A console callback on the reader cannot stop its logger during startup.
  */
 
 #ifndef MSAPI_UNIT_TEST_LOG_INL
@@ -472,6 +473,36 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 		logger.Stop();
 		RETURN_IF_FALSE(
 			t.Assert(readLog("Recovered_").contains("queued file output restored"), true, "Write to the new file"));
+	}
+
+	// 9. Start() needs the reader to release the only slot before it can finish the startup message.
+	{
+		struct StopOnWrite final : std::stringbuf {
+			TestLogger* m_logger{};
+
+			[[nodiscard]] std::streamsize xsputn(const char* const data, const std::streamsize size) final
+			{
+				if (m_logger != nullptr && m_logger->IsRunning()) {
+					std::exchange(m_logger, nullptr)->Stop();
+				}
+				return std::stringbuf::xsputn(data, size);
+			}
+		};
+
+		TestLogger logger;
+		RETURN_IF_FALSE(t.Assert(logger.SetToFile(false), true, "Disable file output"));
+		RETURN_IF_FALSE(t.Assert(logger.SetToConsole(true), true, "Enable the console callback"));
+		StopOnWrite console;
+		console.m_logger = &logger;
+		auto* const previous{ std::cout.rdbuf(&console) };
+		const bool started{ logger.Start("ReaderStop", path) };
+		const bool running{ logger.IsRunning() };
+		logger.Stop();
+		std::cout.rdbuf(previous);
+
+		RETURN_IF_FALSE(t.Assert(started && running, true, "The reader rejects its own stop request"));
+		RETURN_IF_FALSE(t.Assert(console.view().contains("Exceptions counter            : 1\n"), true,
+			"Count the rejected stop once and finish shutdown from the caller"));
 	}
 
 	return t.Passed<bool>();

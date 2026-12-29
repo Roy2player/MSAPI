@@ -185,7 +185,7 @@ public:
     FORCE_INLINE void HandleBuffer(MSAPI::RecvBuffer& recvBuffer) final;
     // MSAPI::Application
     FORCE_INLINE void HandleRunRequest() override;
-    FORCE_INLINE void HandlePauseRequest() final;
+    FORCE_INLINE void HandlePauseRequest() noexcept final;
     // MSAPI::Protocol::HTTP::IHandler
     FORCE_INLINE void HandleHttp(const std::shared_ptr<MSAPI::Connection::Data>& connectionData,
         const MSAPI::Protocol::HTTP::Data& data) final;

@@ -42,7 +42,7 @@ void Manager::HandleRunRequest()
 	MSAPI::ActionsCounter::IncrementActionsNumber();
 }
 
-void Manager::HandlePauseRequest() { MSAPI::ActionsCounter::IncrementActionsNumber(); }
+void Manager::HandlePauseRequest() noexcept { MSAPI::ActionsCounter::IncrementActionsNumber(); }
 
 void Manager::HandleModifyRequest(
 	[[maybe_unused]] const std::map<uint64_t, std::variant<standardTypes>>& parametersUpdate)

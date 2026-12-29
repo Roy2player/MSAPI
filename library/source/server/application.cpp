@@ -1010,7 +1010,7 @@ void Application::Collect(const std::shared_ptr<Connection::Data>& connectionDat
 
 void Application::HandleRunRequest() { LOG_PROTOCOL("Action is skipped"); }
 
-void Application::HandlePauseRequest() { LOG_PROTOCOL("Action is skipped"); }
+void Application::HandlePauseRequest() noexcept { LOG_PROTOCOL("Action is skipped"); }
 
 void Application::HandleModifyRequest(const std::map<uint64_t, std::variant<standardTypes>>& parametersUpdate)
 {

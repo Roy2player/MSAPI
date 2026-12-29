@@ -235,7 +235,7 @@ public:
 	void HandleBuffer(MSAPI::RecvBuffer& recvBuffer) final;
 	// MSAPI::Application
 	void HandleRunRequest() final;
-	void HandlePauseRequest() final;
+	void HandlePauseRequest() noexcept final;
 	void HandleParameters(const std::shared_ptr<MSAPI::Connection::Data>& connectionData,
 		const std::map<uint64_t, std::variant<standardTypes>>& parameters) final;
 	void HandleHello(const std::shared_ptr<MSAPI::Connection::Data>& connectionData) final;

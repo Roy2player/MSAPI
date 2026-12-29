@@ -19,7 +19,7 @@
 #include "../../../../library/source/help/io.inl"
 #include "application.inl"
 
-int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[])
+int main()
 {
 	std::string path;
 	path.resize(512);
@@ -38,26 +38,13 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[])
 		}
 	}
 
-	if (!MSAPI::Log::logger.SetLevel(MSAPI::Log::Level::Info)) [[unlikely]] {
-		std::cerr << "Failed to set log level." << std::endl;
-		return 1;
-	}
-	if (!MSAPI::Log::logger.SetToFile(true)) [[unlikely]] {
-		std::cerr << "Failed to set log to file." << std::endl;
-		return 1;
-	}
-	if (!MSAPI::Log::logger.SetToConsole(false)) [[unlikely]] {
-		std::cerr << "Failed to set log to console." << std::endl;
-		return 1;
-	}
-	if (!MSAPI::Log::logger.SetDoSeparateDays(true)) [[unlikely]] {
-		std::cerr << "Failed to set separate days." << std::endl;
-		return 1;
-	}
-	if (!MSAPI::Log::logger.Start("UTApplication", path)) [[unlikely]] {
-		std::cerr << "Failed to start logger." << std::endl;
-		return 1;
-	}
+	// Exercise the same startup macro as an application launched by Manager. Log level 3 selects Info.
+	std::string name{ "UTApplication" };
+	const char* const argv[]{ name.c_str(),
+		R"({"port":"1234","managerPort":"1235","logLevel":"3","logInFile":"true",)"
+		R"("logInConsole":"false","separateDaysLogging":"true"})",
+		nullptr };
+	MSAPI_PARSE_PARAMETERS_FROM_MANAGER
 
 	return static_cast<int32_t>(!MSAPI::Test::Unit::Application());
 }

@@ -118,7 +118,7 @@ void Client::HandleRunRequest()
 	MSAPI::ActionsCounter::IncrementActionsNumber();
 }
 
-void Client::HandlePauseRequest()
+void Client::HandlePauseRequest() noexcept
 {
 	if (MSAPI::Application::IsRunning()) {
 		LOG_DEBUG("Set state to Paused");

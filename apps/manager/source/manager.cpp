@@ -356,8 +356,8 @@ void Manager::HandleRunRequest()
 	}
 }
 
-void Manager::HandlePauseRequest()
-{
+void Manager::HandlePauseRequest() noexcept
+try {
 	MSAPI_HANDLE_PAUSE_REQUEST_PRESET;
 
 	(void)m_singlesDistributor.FailActiveEvents("Manager is paused");
@@ -387,6 +387,9 @@ void Manager::HandlePauseRequest()
 	}
 
 	m_authorizationModule.Stop();
+}
+catch (...) {
+	LOG_ERROR("Failed to pause Manager, exception: \"{}\"", MSAPI::Log::CatchAnyException());
 }
 
 void Manager::HandleParameters(const std::shared_ptr<MSAPI::Connection::Data>& connectionData,

@@ -39,7 +39,7 @@ unit: $(UNIT_TESTS)
 integration: $(INTEGRATION_TESTS)
 
 .PHONY: check run-tests
-check: $(MANAGER) $(TESTS)
+check: library $(MANAGER) $(TESTS)
 run-tests: $(TESTS)
 
 # Derive test-<suite> from tests/<category>/<suite>/build/<executable>.

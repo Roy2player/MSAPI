@@ -20,8 +20,10 @@
 #define MSAPI_APPLICATION_H
 
 #include "../help/helper.h"
+#include "../help/json.h"
 #include "../protocol/standard.h"
 #include "connection.inl"
+#include <charconv>
 #include <string>
 #include <variant>
 
@@ -492,9 +494,12 @@ public:
 	 * @brief Handle pause request from External application. Already defined in Server class, but can be
 	 * overridden. Default behavior: apply Paused state if application is in a running state.
 	 *
+	 * @attention Overrides must handle failures locally. Server::HandleDeleteRequest() calls Stop() after
+	 * this callback returns, and subsequent delete requests cannot retry the shutdown.
+	 *
 	 * @test Yes.
 	 */
-	virtual void HandlePauseRequest();
+	virtual void HandlePauseRequest() noexcept;
 
 	/**************************
 	 * @brief Handle modify request from External application. Already defined in Server class, but can be
@@ -799,7 +804,9 @@ protected:
  * @param logInFile (internal) Control logging in file, if empty - default behavior will be used.
  * @param separateDaysLogging (internal) Control separating log files by days, if empty - default behavior will be used.
  *
- * @return 0 if something went wrong, otherwise 1.
+ * @return 1 from the enclosing function on failure. Execution continues after the macro on success.
+ *
+ * @test Yes.
  */
 #define MSAPI_PARSE_PARAMETERS_FROM_MANAGER                                                                            \
 	MSAPI::Json parameters{ argv[1] };                                                                                 \
@@ -900,12 +907,12 @@ protected:
 				unsigned short logLevel{};                                                                             \
 				const auto error{ std::from_chars(value->data(), value->data() + value->size(), logLevel).ec };        \
 				if (error == std::errc{}) {                                                                            \
-					if (logLevel < U(MSAPI::Log::Level::ERROR) || logLevel > U(MSAPI::Log::Level::PROTOCOL)) {         \
+					if (logLevel < U(MSAPI::Log::Level::Error) || logLevel > U(MSAPI::Log::Level::Protocol)) {         \
 						std::cerr << "Invalid log level in parameters: " << *value << "." << std::endl;                \
 						return 1;                                                                                      \
 					}                                                                                                  \
 					if (!MSAPI::Log::logger.SetLevel(static_cast<MSAPI::Log::Level>(logLevel))) {                      \
-						std::std::cerr << "Failed to set log level." << std::endl;                                     \
+						std::cerr << "Failed to set log level." << std::endl;                                          \
 						return 1;                                                                                      \
 					}                                                                                                  \
 				}                                                                                                      \

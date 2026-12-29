@@ -330,7 +330,7 @@ public:
 
 	// MSAPI::Application
 	FORCE_INLINE void HandleRunRequest() override;
-	FORCE_INLINE void HandlePauseRequest() override;
+	FORCE_INLINE void HandlePauseRequest() noexcept override;
 	FORCE_INLINE void HandleModifyRequest(
 		const std::map<uint64_t, std::variant<standardTypes>>& parametersUpdate) override;
 
@@ -886,7 +886,7 @@ FORCE_INLINE Server::~Server() noexcept
 
 FORCE_INLINE void Server::HandleRunRequest() { MSAPI_HANDLE_RUN_REQUEST_PRESET; }
 
-FORCE_INLINE void Server::HandlePauseRequest() { MSAPI_HANDLE_PAUSE_REQUEST_PRESET; }
+FORCE_INLINE void Server::HandlePauseRequest() noexcept { MSAPI_HANDLE_PAUSE_REQUEST_PRESET; }
 
 FORCE_INLINE void Server::HandleModifyRequest(const std::map<uint64_t, std::variant<standardTypes>>& parametersUpdate)
 {

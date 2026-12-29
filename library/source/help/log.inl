@@ -891,6 +891,8 @@ private:
 	static inline constexpr bool NEW{};
 	// OpenFile flushes the current stream before switching files.
 	static inline constexpr bool ROTATE{ true };
+	// Identify the logger served by this thread without reading m_thread outside m_lifecycleLock.
+	static inline thread_local const Logger* T_READER_LOGGER{};
 
 private:
 	std::atomic<uint64_t> m_exceptionsCounter{};
@@ -945,7 +947,8 @@ public:
 	 * @brief Stops the logger if it is running. Prints final statistics about writes and reads from buffers on
 	 * successful stop.
 	 *
-	 * @note This call does not deallocate the allocated buffers. A call from the reader itself is rejected.
+	 * @note This call does not deallocate the allocated buffers. A call from the reader itself is rejected
+	 * before taking m_lifecycleLock because Start() and Stop() can both be waiting for the reader.
 	 * If joining fails, Stop() waits for the reader to finish using the logger before returning.
 	 * @note The reader snapshots the counters before writing the final statistics at debug level. Errors while
 	 * printing the statistics, closing the file or flushing the console are counted after this snapshot.
@@ -958,8 +961,8 @@ public:
 	 *
 	 * @see Buffers::SetRunning() for how writers synchronize with shutdown.
 	 *
-	 * @locking Holds m_lifecycleLock until the reader closes its output and exits. Direct writes take
-	 * m_directWriteLock.
+	 * @locking The reader returns without locking. Other callers hold m_lifecycleLock until the reader closes
+	 * its output and exits. Direct writes take m_directWriteLock.
 	 *
 	 * @test Yes.
 	 */
@@ -1783,16 +1786,15 @@ template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint
 	requires(FileBufferSize > 0)
 FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::Stop() noexcept
 {
+	if (T_READER_LOGGER == this) [[unlikely]] {
+		(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
+		return;
+	}
+
 	const Lock::Atomic::Guard _{ m_lifecycleLock };
 
 	if (!m_isRunning.load(std::memory_order_acquire)) [[unlikely]] {
 		Write<DIRECTLY>(Level::Debug, LOG_PLACE, "Logger already stopped");
-		return;
-	}
-
-	if (pthread_equal(m_thread, pthread_self())) [[unlikely]] {
-		// A console callback on the reader cannot join itself or take the output lock again.
-		(void)m_exceptionsCounter.fetch_add(1, std::memory_order_relaxed);
 		return;
 	}
 
@@ -2208,6 +2210,7 @@ template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint
 	requires(FileBufferSize > 0)
 FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>::ReadLoop() noexcept
 {
+	T_READER_LOGGER = this;
 	m_buffers.SetRunning(true);
 	m_isRunning.store(true, std::memory_order_release);
 	m_isRunning.notify_one();
@@ -2260,6 +2263,7 @@ FORCE_INLINE void Logger<BuffersCount, BufferSize, BufferAlign, FileBufferSize>:
 		}
 	}
 
+	T_READER_LOGGER = nullptr;
 	// This must be the reader's last access to the logger. Stop() also checks it if pthread_join fails.
 	m_isRunning.store(false, std::memory_order_release);
 }
