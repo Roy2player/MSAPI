@@ -1499,7 +1499,7 @@ FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(const Type ty
 	case Type::Max:
 		return "Max";
 	default:
-		LOG_ERROR_NEW("Unknown event type: {}", U(type));
+		LOG_ERROR("Unknown event type: {}", U(type));
 		return "Unknown";
 	}
 }
@@ -1525,7 +1525,7 @@ FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(const HandleR
 	case HandleResult::Max:
 		return "Max";
 	default:
-		LOG_ERROR_NEW("Unknown handle result: {}", U(result));
+		LOG_ERROR("Unknown handle result: {}", U(result));
 		return "Unknown";
 	}
 }
@@ -1554,7 +1554,7 @@ FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(const Termina
 	case TerminationReason::Max:
 		return "Max";
 	default:
-		LOG_ERROR_NEW("Unknown termination reason: {}", U(reason));
+		LOG_ERROR("Unknown termination reason: {}", U(reason));
 		return "Unknown";
 	}
 }
@@ -1578,7 +1578,7 @@ FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(const SendRes
 	case SendResult::Max:
 		return "Max";
 	default:
-		LOG_ERROR_NEW("Unknown send result: {}", U(result));
+		LOG_ERROR("Unknown send result: {}", U(result));
 		return "Unknown";
 	}
 }
@@ -1586,7 +1586,7 @@ FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(const SendRes
 FORCE_INLINE [[nodiscard]] bool SendFailed(const uint64_t id, Connection& connection, const std::string_view error)
 {
 	static_assert(static_cast<int32_t>(Stream::State::Failed) == 4, "Stream failed state is expected");
-	LOG_PROTOCOL_NEW(
+	LOG_PROTOCOL(
 		"Send stream event failed state, stream id: {}, error: {}, connection id: {}", id, error, connection.GetId());
 	thread_local std::string t_payload{};
 	t_payload.clear();
@@ -1693,7 +1693,7 @@ FORCE_INLINE void Event<EventType>::HandleTermination(const TerminationReason re
 		handler(*static_cast<const EventType*>(this), reason);
 	}
 	catch (...) {
-		LOG_ERROR_NEW("Event termination callback failed, event id: {}, connection id: {}", m_id,
+		LOG_ERROR("Event termination callback failed, event id: {}, connection id: {}", m_id,
 			m_connectionData->GetConnectionId());
 	}
 }
@@ -1770,8 +1770,8 @@ FORCE_INLINE [[nodiscard]] bool Stream::SendData(const std::string_view data) co
 FORCE_INLINE [[nodiscard]] bool Stream::SendState(const State state) const
 {
 	auto& connection{ BaseT::GetConnectionData()->GetConnection() };
-	LOG_PROTOCOL_NEW("Send stream event {} state, stream id: {}, connection id: {}", EnumToString(state),
-		BaseT::GetId(), connection.GetId());
+	LOG_PROTOCOL("Send stream event {} state, stream id: {}, connection id: {}", EnumToString(state), BaseT::GetId(),
+		connection.GetId());
 	thread_local std::string t_payload{};
 	t_payload.clear();
 	std::format_to(std::back_inserter(t_payload), "{{\"uids\":[{}],\"state\":{}}}", BaseT::GetId(), U(state));
@@ -1803,7 +1803,7 @@ FORCE_INLINE [[nodiscard]] constexpr std::string_view Stream::EnumToString(const
 	case State::Max:
 		return "Max";
 	default:
-		LOG_ERROR_NEW("Unknown stream state: {}", U(state));
+		LOG_ERROR("Unknown stream state: {}", U(state));
 		return "Unknown";
 	}
 }
@@ -1833,7 +1833,7 @@ FORCE_INLINE [[nodiscard]] bool Distributor<Module, EventType, Filter, Impl>::Ev
 		// Try to emplace guaranties that event remains unchanged if insertion fails.
 		const auto result{ m_events.try_emplace(timestamp, std::forward<Universal>(event)) };
 		if (!result.second) [[unlikely]] {
-			LOG_WARNING_NEW("Event is not emplaced, event id: {} at timestamp: {}, connection id: {}", event->GetId(),
+			LOG_WARNING("Event is not emplaced, event id: {} at timestamp: {}, connection id: {}", event->GetId(),
 				timestamp.ToString(), m_data.GetConnectionId());
 			return false;
 		}
@@ -2167,7 +2167,7 @@ template <typename Module, typename EventType, typename Filter, typename Impl>
 FORCE_INLINE [[nodiscard]] bool Distributor<Module, EventType, Filter, Impl>::EventsData::SetLimit(const int32_t value)
 {
 	if (value < 64) [[unlikely]] {
-		LOG_WARNING_NEW(
+		LOG_WARNING(
 			"Events purging limit cannot be less than 64, provided: {}, connection id: {}", value, m_connectionId);
 		return false;
 	}
@@ -2178,7 +2178,7 @@ FORCE_INLINE [[nodiscard]] bool Distributor<Module, EventType, Filter, Impl>::Ev
 		return false;
 	}
 
-	LOG_PROTOCOL_NEW("Events purging limit is changed from: {} to: {}, connection id: {}", old, value, m_connectionId);
+	LOG_PROTOCOL("Events purging limit is changed from: {} to: {}, connection id: {}", old, value, m_connectionId);
 	m_limit.store(value);
 	if (ratio > 0) {
 		CheckLimitAndPurge();
@@ -2198,13 +2198,13 @@ FORCE_INLINE [[nodiscard]] bool Distributor<Module, EventType, Filter, Impl>::Ev
 	const float value)
 {
 	if (Helper::FloatLess(value, 0.05f)) [[unlikely]] {
-		LOG_WARNING_NEW("Events purging coefficient cannot be less than 0.05, provided: {:.9f}, connection id: {}",
-			value, m_connectionId);
+		LOG_WARNING("Events purging coefficient cannot be less than 0.05, provided: {:.9f}, connection id: {}", value,
+			m_connectionId);
 		return false;
 	}
 
 	if (Helper::FloatGreater(value, 0.99f)) [[unlikely]] {
-		LOG_WARNING_NEW("Events purging coefficient cannot be greater than 0.99, provided: {:.9f}, connection id: {}",
+		LOG_WARNING("Events purging coefficient cannot be greater than 0.99, provided: {:.9f}, connection id: {}",
 			value, m_connectionId);
 		return false;
 	}
@@ -2214,7 +2214,7 @@ FORCE_INLINE [[nodiscard]] bool Distributor<Module, EventType, Filter, Impl>::Ev
 		return false;
 	}
 
-	LOG_PROTOCOL_NEW("Events purging coefficient is changed from: {:.9f} to: {:.9f}, connection id: {}", current, value,
+	LOG_PROTOCOL("Events purging coefficient is changed from: {:.9f} to: {:.9f}, connection id: {}", current, value,
 		m_connectionId);
 	m_purgingCoefficient.store(value);
 	return true;
@@ -2251,14 +2251,14 @@ FORCE_INLINE void Distributor<Module, EventType, Filter, Impl>::EventsData::Chec
 	}
 
 	if (const auto size{ sortedEvents.size() }; size < static_cast<size_t>(toBePurged)) [[unlikely]] {
-		LOG_WARNING_NEW("Unexpectedly size of sorted events: {} is less that should be purged: {}, purging "
-						"coefficient: {:.9f}, connection id: {}. Purging all.",
+		LOG_WARNING("Unexpectedly size of sorted events: {} is less that should be purged: {}, purging "
+					"coefficient: {:.9f}, connection id: {}. Purging all.",
 			size, toBePurged, purgingCoefficient, m_connectionId);
 		(void)FailActiveEvents("All events are purged due to unexpected processing", TerminationReason::LimitExceeded);
 		return;
 	}
 
-	LOG_PROTOCOL_NEW("Events limit: {} is exceeded and {} events are going to be purged, connection id: {}", limit,
+	LOG_PROTOCOL("Events limit: {} is exceeded and {} events are going to be purged, connection id: {}", limit,
 		toBePurged, m_connectionId);
 	std::map<std::shared_ptr<Events>, std::vector<Timer>> sortedTimestamps;
 	for (auto begin{ sortedEvents.begin() }, end{ sortedEvents.end() }; toBePurged > 0;) {
@@ -2411,11 +2411,11 @@ FORCE_INLINE [[nodiscard]] bool Distributor<Module, EventType, Filter, Impl>::Co
 		std::shared_ptr<EventsData> eventsData{ GetEventsData(connectionId) };
 		// Read/write locks inside.
 		if (eventsData->EraseEvent(id)) {
-			LOG_PROTOCOL_NEW("Event id: {}, hash: {} for connection id: {} is interrupted", id, hash, connectionId);
+			LOG_PROTOCOL("Event id: {}, hash: {} for connection id: {} is interrupted", id, hash, connectionId);
 			return true;
 		}
 
-		LOG_PROTOCOL_NEW("Event id: {}, hash: {} for connection id: {} is not found", id, hash, connectionId);
+		LOG_PROTOCOL("Event id: {}, hash: {} for connection id: {} is not found", id, hash, connectionId);
 		return true;
 	}
 
@@ -2470,7 +2470,7 @@ FORCE_INLINE void Distributor<Module, EventType, Filter, Impl>::SetHandlerWithPe
 		}
 	}
 
-	LOG_WARNING_NEW("Event handler is already registered, hash: {}", hash);
+	LOG_WARNING("Event handler is already registered, hash: {}", hash);
 	return;
 }
 
@@ -2492,7 +2492,7 @@ FORCE_INLINE void Distributor<Module, EventType, Filter, Impl>::SetHandlerWithou
 		}
 	}
 
-	LOG_WARNING_NEW("Event handler is already registered, hash: {}", hash);
+	LOG_WARNING("Event handler is already registered, hash: {}", hash);
 	return;
 }
 
@@ -2652,7 +2652,7 @@ FORCE_INLINE [[nodiscard]] SendResult Distributor<Module, EventType, Filter, Imp
 			isProduced = getData(t_data);
 		}
 		catch (...) {
-			LOG_ERROR_NEW("Event data producer failed, hash: {}", filter.first);
+			LOG_ERROR("Event data producer failed, hash: {}", filter.first);
 			return failEvents("Event data production failed") ? SendResult::Fail : SendResult::IOError;
 		}
 		if (!isProduced) {
@@ -2665,7 +2665,7 @@ FORCE_INLINE [[nodiscard]] SendResult Distributor<Module, EventType, Filter, Imp
 	SendResult result{ SendResult::Success };
 	for (auto& destination : destinations) {
 		const auto destinationUids{ destination.GetUids(t_uids) };
-		LOG_PROTOCOL_NEW(
+		LOG_PROTOCOL(
 			"Send data to events, uids: [{}], connection id: {}", destinationUids, destination.GetConnection().GetId());
 		const auto headerSize{ destinationUids.size() + 9 };
 		const auto headerShift{ maxUidsSize - headerSize };
@@ -2841,7 +2841,7 @@ FORCE_INLINE [[nodiscard]] bool SinglesDistributor<Module>::Handle(const uint64_
 	std::shared_ptr<typename Single::BaseT::HandlerDataT>&& handlerData)
 {
 	const auto connectionId{ connectionData->GetConnectionId() };
-	LOG_PROTOCOL_NEW("New single event id: {} type hash: {} connection id: {}", id, hash, connectionId);
+	LOG_PROTOCOL("New single event id: {} type hash: {} connection id: {}", id, hash, connectionId);
 
 	thread_local std::string t_payload{};
 	t_payload.clear();
@@ -2852,14 +2852,14 @@ FORCE_INLINE [[nodiscard]] bool SinglesDistributor<Module>::Handle(const uint64_
 	switch (result) {
 	case HandleResult::Success:
 		t_payload += '}';
-		LOG_PROTOCOL_NEW("Send single event id: {} success response, connection id: {}", id, connectionId);
+		LOG_PROTOCOL("Send single event id: {} success response, connection id: {}", id, connectionId);
 		return Send(connectionData->GetConnection(),
 			{ std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(t_payload.data()), t_payload.size()),
 				Data::Opcode::Text, /*mask=*/0, /*isFinal=*/true, /*rsv1=*/false, /*rsv2=*/false, /*rsv3=*/false });
 	case HandleResult::Fail:
 		return SendFailed(id, connectionData->GetConnection(), t_payload);
 	case HandleResult::Delay: {
-		LOG_PROTOCOL_NEW("New single event id: {} is delayed, connection id: {}", id, connectionId);
+		LOG_PROTOCOL("New single event id: {} is delayed, connection id: {}", id, connectionId);
 		// Read/write locks inside.
 		if (!BaseT::RegisterEvent({ hash, std::move(filter) }, std::make_shared<Single>(std::move(single))))
 			[[unlikely]] {
@@ -2872,7 +2872,7 @@ FORCE_INLINE [[nodiscard]] bool SinglesDistributor<Module>::Handle(const uint64_
 	case HandleResult::IOError:
 		return false;
 	default:
-		LOG_WARNING_NEW("Unexpected result of single event handling: {}", EnumToString(result));
+		LOG_WARNING("Unexpected result of single event handling: {}", EnumToString(result));
 		return true;
 	}
 }
@@ -2901,7 +2901,7 @@ FORCE_INLINE [[nodiscard]] bool StreamsDistributor<Module>::Handle(const uint64_
 	std::shared_ptr<typename Stream::BaseT::HandlerDataT>&& handlerData)
 {
 	const auto connectionId{ connectionData->GetConnectionId() };
-	LOG_PROTOCOL_NEW("New stream event, id {} event type hash {} connection id {}", id, hash, connectionId);
+	LOG_PROTOCOL("New stream event, id {} event type hash {} connection id {}", id, hash, connectionId);
 
 	// Preserve the existing prefixed callback contract even when SuccessChunked leaves this buffer unused.
 	// Its initialization cost is intentionally accepted; conditional initialization adds unjustified complexity.
@@ -2948,7 +2948,7 @@ FORCE_INLINE [[nodiscard]] bool StreamsDistributor<Module>::Handle(const uint64_
 	case HandleResult::Fail:
 		return SendFailed(id, connectionData->GetConnection(), t_payload);
 	default:
-		LOG_WARNING_NEW("Unexpected result of stream event handling: {}", EnumToString(result));
+		LOG_WARNING("Unexpected result of stream event handling: {}", EnumToString(result));
 		return true;
 	}
 }

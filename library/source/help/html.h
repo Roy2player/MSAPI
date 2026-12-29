@@ -19,7 +19,7 @@
 #ifndef MSAPI_HTML_H
 #define MSAPI_HTML_H
 
-#include "log.h"
+#include "log.inl"
 #include <string>
 #include <typeinfo>
 #include <vector>

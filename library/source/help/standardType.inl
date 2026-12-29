@@ -19,7 +19,7 @@
 #ifndef MSAPI_STANDARD_TYPE_INL
 #define MSAPI_STANDARD_TYPE_INL
 
-#include "log.h"
+#include "log.inl"
 
 namespace MSAPI {
 
@@ -164,7 +164,7 @@ public:
 		case Type::Max:
 			return "Max";
 		default:
-			LOG_ERROR_NEW("Unknown type: {}", U(type));
+			LOG_ERROR("Unknown type: {}", U(type));
 			return "Unknown";
 		}
 	}

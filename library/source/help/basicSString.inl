@@ -19,7 +19,7 @@
 #ifndef MSAPI_BASIC_SSTRING_INL
 #define MSAPI_BASIC_SSTRING_INL
 
-#include "log.h"
+#include "log.inl"
 #include <cstring>
 #include <limits>
 
@@ -349,7 +349,7 @@ template <typename Type, size_t Capacity>
 FORCE_INLINE [[nodiscard]] bool BasicSString<Type, Capacity>::Copy(const Type* const source, const size_t size) noexcept
 {
 	if (size > Capacity) [[unlikely]] {
-		LOG_WARNING_NEW("Is truncated because capacity: {} < requested copy size: {}", Capacity, size);
+		LOG_WARNING("Is truncated because capacity: {} < requested copy size: {}", Capacity, size);
 		(void)memcpy(m_buffer.data(), source, Capacity * sizeof(Type));
 		m_size = Capacity;
 		return false;
@@ -380,8 +380,7 @@ FORCE_INLINE [[nodiscard]] bool BasicSString<Type, Capacity>::Concatenate(
 {
 	// Compared with remaining space to avoid overflow of resulting size
 	if (const auto available{ Capacity - m_size }; size > available) [[unlikely]] {
-		LOG_WARNING_NEW(
-			"Is truncated because capacity: {} < requested resulting size: {} + {}", Capacity, m_size, size);
+		LOG_WARNING("Is truncated because capacity: {} < requested resulting size: {} + {}", Capacity, m_size, size);
 		(void)memcpy(m_buffer.data() + m_size, source, available * sizeof(Type));
 		m_size = Capacity;
 		return false;
@@ -442,7 +441,7 @@ template <typename Type, size_t Capacity>
 FORCE_INLINE [[nodiscard]] bool BasicSString<Type, Capacity>::NullTerminate() noexcept
 {
 	if (m_size >= Capacity) [[unlikely]] {
-		LOG_WARNING_NEW("Cannot null terminate because size: {} >= capacity: {}", m_size, Capacity);
+		LOG_WARNING("Cannot null terminate because size: {} >= capacity: {}", m_size, Capacity);
 		return false;
 	}
 

@@ -28,7 +28,7 @@ HTTPServer::HTTPServer()
 	path.resize(512);
 	MSAPI::Helper::GetExecutableDir(path);
 	if (path.empty()) [[unlikely]] {
-		LOG_ERROR_NEW("{}", "Error getting executable directory path");
+		LOG_ERROR("{}", "Error getting executable directory path");
 		MSAPI::Server::HandleDeleteRequest();
 		return;
 	}
@@ -48,7 +48,7 @@ HTTPServer::HTTPServer()
 		if (!buildSourcePath(sourcePath, path, key)
 			|| !MSAPI::Protocol::HTTP::IHandler::AddSourcePath(key, sourcePath.Get())) [[unlikely]] {
 
-			LOG_WARNING_NEW("Cannot add path for key: \"{}\", path: \"{}\"", key, path);
+			LOG_WARNING("Cannot add path for key: \"{}\", path: \"{}\"", key, path);
 		}
 	}
 }
@@ -58,7 +58,7 @@ void HTTPServer::HandleBuffer(MSAPI::RecvBuffer& recvBuffer)
 	MSAPI::ActionsCounter::IncrementActionsNumber();
 	MSAPI::DataHeader header{ recvBuffer.GetBuffer() };
 	MSAPI_HANDLER_HTTP_PRESET
-	LOG_ERROR("Unknown protocol: " + header.ToString());
+	LOG_ERROR("Unknown protocol: {}", header.ToString());
 }
 
 void HTTPServer::HandleHttp(
@@ -82,7 +82,7 @@ void HTTPServer::HandleHttp(
 
 	m_HTTPData = data;
 	const std::string& url{ data.GetUrl() };
-	LOG_DEBUG("Request url: " + url + ", version: " + data.GetVersion());
+	LOG_DEBUG("Request url: {}, version: {}", url, data.GetVersion());
 	if (const auto& type{ data.GetTypeMessage() }; type != "GET") {
 		(void)data.Send404(connectionData->GetConnection(), "{\"Error\":\"Method \"" + type + "\" not allowed\"}",
 			"application/json", MSAPI::Protocol::HTTP::KEEP_CONNECTION_ALIVE);

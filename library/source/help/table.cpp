@@ -178,7 +178,7 @@ TableData::TableData(const std::list<JsonNode>& rows, const std::vector<Standard
 			allocationStep += sizeof(MSAPI::Timer::Duration);
 			break;
 		default:
-			LOG_ERROR_NEW("Forming table data is interrupted. Unsupported column type for table data: {}",
+			LOG_ERROR("Forming table data is interrupted. Unsupported column type for table data: {}",
 				StandardType::EnumToString(columnType));
 			return;
 		}
@@ -187,8 +187,9 @@ TableData::TableData(const std::list<JsonNode>& rows, const std::vector<Standard
 	size_t allocatedSize{ allocationStep * rows.size() + sizeof(size_t) };
 	void* buffer{ malloc(allocatedSize) };
 	if (buffer == nullptr) {
-		LOG_ERROR("Forming table data is interrupted. Cannot allocate memory for encoding table. Error №" + _S(errno)
-			+ ": " + std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR("Forming table data is interrupted. Cannot allocate memory for encoding table. Error №{}: {}", error,
+			std::strerror(error));
 		return;
 	}
 	size_t offset{ sizeof(size_t) };
@@ -203,7 +204,7 @@ TableData::TableData(const std::list<JsonNode>& rows, const std::vector<Standard
 
 		if (rowArray->size() != columnTypes.size()) {
 			LOG_WARNING(
-				"Forming table data is interrupted. Row has unexpected number of columns: " + _S(rowArray->size()));
+				"Forming table data is interrupted. Row has unexpected number of columns: {}", rowArray->size());
 			free(buffer);
 			return;
 		}
@@ -213,8 +214,9 @@ TableData::TableData(const std::list<JsonNode>& rows, const std::vector<Standard
 		allocatedSize += std::max(allocationStep, size * 2);                                                           \
 		void* newBuffer{ realloc(buffer, allocatedSize) };                                                             \
 		if (newBuffer == nullptr) {                                                                                    \
-			LOG_ERROR("Forming table data is interrupted. Cannot reallocate memory for encoding table. Error №"      \
-				+ _S(errno) + ": " + std::strerror(errno));                                                            \
+			const auto error{ errno };                                                                                 \
+			LOG_ERROR("Forming table data is interrupted. Cannot reallocate memory for encoding table. Error №{}: {}", \
+				error, std::strerror(error));                                                                          \
 			free(buffer);                                                                                              \
 			return;                                                                                                    \
 		}                                                                                                              \
@@ -239,7 +241,7 @@ TableData::TableData(const std::list<JsonNode>& rows, const std::vector<Standard
 	}
 
 #define TMP_MSAPI_TABLE_INTERRUPT_WITH_ERROR                                                                           \
-	LOG_ERROR_NEW("Forming table data is interrupted. Update for column index: {} has unexpected type: {}", index,     \
+	LOG_ERROR("Forming table data is interrupted. Update for column index: {} has unexpected type: {}", index,         \
 		StandardType::EnumToString(columnTypes[index]));                                                               \
 	free(buffer);                                                                                                      \
 	return;
@@ -392,7 +394,7 @@ TableData::TableData(const std::list<JsonNode>& rows, const std::vector<Standard
 #undef TMP_MSAPI_TABLE_INTERRUPT_WITH_ERROR
 
 			default:
-				LOG_ERROR_NEW("Forming table data is interrupted. Unsupported column type for table data: {}",
+				LOG_ERROR("Forming table data is interrupted. Unsupported column type for table data: {}",
 					StandardType::EnumToString(columnTypes[index]));
 				free(buffer);
 				return;
@@ -407,8 +409,9 @@ TableData::TableData(const std::list<JsonNode>& rows, const std::vector<Standard
 #pragma GCC diagnostic ignored "-Wuse-after-free" // free(buffer) is safe operation, but is marked as error
 	void* newBuffer{ realloc(buffer, offset) };
 	if (newBuffer == nullptr) [[unlikely]] {
-		LOG_ERROR("Forming table data is interrupted. Cannot reallocate memory for encoding table. Error №" + _S(errno)
-			+ ": " + std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR("Forming table data is interrupted. Cannot reallocate memory for encoding table. Error №{}: {}",
+			error, std::strerror(error));
 		free(buffer);
 		return;
 	}
@@ -567,7 +570,7 @@ std::string TableData::LookUpToJson(const std::vector<StandardType::Type>& colum
 				offset += sizeof(Timer::Duration);
 				break;
 			default:
-				LOG_ERROR_NEW("Unexpected column type for table: {}", StandardType::EnumToString(columnTypes[index]));
+				LOG_ERROR("Unexpected column type for table: {}", StandardType::EnumToString(columnTypes[index]));
 				return {};
 			}
 
@@ -578,7 +581,7 @@ std::string TableData::LookUpToJson(const std::vector<StandardType::Type>& colum
 		}
 
 		if (offset > m_bufferSize) {
-			LOG_ERROR("Buffer overflow during table data lookup: " + _S(offset) + " > " + _S(m_bufferSize));
+			LOG_ERROR("Buffer overflow during table data lookup: {} > {}", offset, m_bufferSize);
 			return {};
 		}
 

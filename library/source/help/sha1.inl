@@ -30,7 +30,7 @@
 #ifndef MSAPI_SHA1_INL
 #define MSAPI_SHA1_INL
 
-#include "log.h"
+#include "log.inl"
 
 namespace MSAPI {
 

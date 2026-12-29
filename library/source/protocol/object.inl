@@ -60,7 +60,7 @@
 #define MSAPI_PROTOCOL_OBJECT_INL
 
 #include "../help/autoClearPtr.inl"
-#include "../help/log.h"
+#include "../help/log.inl"
 #include "../server/application.h"
 #include "../server/connection.inl"
 #include "../server/recvBuffer.inl"
@@ -558,8 +558,6 @@ public:
 	 * @locking Write lock m_streamConnectionIdToStreamLock during removing.
 	 *
 	 * @test Yes.
-	 *
-	 * @todo Build log message about removed streams lazily, only if logging level is enabled.
 	 */
 	FORCE_INLINE void FailStreamsForConnectionId(uint64_t connectionId) noexcept;
 
@@ -1331,8 +1329,6 @@ public:
 	 * @locking Write lock associated streams structure each removal.
 	 *
 	 * @test Yes.
-	 *
-	 * @todo Build log message about removed streams lazily, only if logging level is enabled.
 	 */
 	FORCE_INLINE void ClearActiveStreamsForConnectionId(uint64_t connectionId) noexcept;
 
@@ -1516,7 +1512,7 @@ FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(const Type va
 	case Type::Max:
 		return "Max";
 	default:
-		LOG_ERROR_NEW("Unknown stream type enum: {}", U(value));
+		LOG_ERROR("Unknown stream type enum: {}", U(value));
 		return "Unknown";
 	}
 }
@@ -1541,7 +1537,7 @@ FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(const State v
 	case State::Max:
 		return "Max";
 	default:
-		LOG_ERROR_NEW("Unknown stream state enum {}", U(value));
+		LOG_ERROR("Unknown stream state enum {}", U(value));
 		return "Unknown";
 	}
 }
@@ -1572,14 +1568,14 @@ FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(const Issue v
 	case Issue::Max:
 		return "Max";
 	default:
-		LOG_ERROR_NEW("Unknown stream issue enum: {}", U(value));
+		LOG_ERROR("Unknown stream issue enum: {}", U(value));
 		return "Unknown";
 	}
 }
 
 FORCE_INLINE [[nodiscard]] bool Send(Connection& connection, const Data& data, const void* object) noexcept
 {
-	LOG_PROTOCOL_NEW("Send data: {}, to connection id: {}", data.ToString(), connection.GetId());
+	LOG_PROTOCOL("Send data: {}, to connection id: {}", data.ToString(), connection.GetId());
 	const auto packData{ data.PackData(object) };
 
 	if (packData.Get() == nullptr) [[unlikely]] {
@@ -1640,7 +1636,8 @@ FORCE_INLINE [[nodiscard]] AutoClearPtr<void> Data::PackData(const void* data) c
 {
 	void* const buffer{ malloc(m_bufferSize) };
 	if (buffer == nullptr) [[unlikely]] {
-		LOG_ERROR_NEW("Cannot allocate memory for packing data. Error №{}: {}", errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR("Cannot allocate memory for packing data. Error №{}: {}", error, std::strerror(error));
 		return AutoClearPtr<void>{ nullptr };
 	}
 
@@ -1701,7 +1698,7 @@ FORCE_INLINE [[nodiscard]] uint64_t StreamBase::GetObjectHash() const noexcept {
 
 FORCE_INLINE void StreamBase::HandleObject([[maybe_unused]] const uint64_t bufferSize, RecvBuffer& recvBuffer)
 {
-	LOG_ERROR_NEW("Pure virtual method is called for stream id: {}, connection id: {}",
+	LOG_ERROR("Pure virtual method is called for stream id: {}, connection id: {}",
 		m_id.load(std::memory_order_relaxed), recvBuffer.GetConnectionId());
 }
 
@@ -1754,7 +1751,7 @@ FORCE_INLINE void IHandlerBase::FailStreamsForConnectionId(const uint64_t connec
 	const bool hasStreams{ !streamKeys.empty() };
 	auto size{ streamKeys.size() };
 	if (hasStreams) {
-		LOG_PROTOCOL_NEW("Client starts failing {} stream(s) for connection id: {}", size, connectionId);
+		LOG_PROTOCOL("Client starts failing {} stream(s) for connection id: {}", size, connectionId);
 	}
 
 	uint64_t droppedConfirmations [[indeterminate]];
@@ -1780,7 +1777,7 @@ FORCE_INLINE void IHandlerBase::FailStreamsForConnectionId(const uint64_t connec
 	}
 
 	if (droppedConfirmations > 0) {
-		LOG_PROTOCOL_NEW("Client dropped {} pending close confirmation(s) for connection id: {}", droppedConfirmations,
+		LOG_PROTOCOL("Client dropped {} pending close confirmation(s) for connection id: {}", droppedConfirmations,
 			connectionId);
 	}
 
@@ -1789,18 +1786,19 @@ FORCE_INLINE void IHandlerBase::FailStreamsForConnectionId(const uint64_t connec
 	}
 
 	if (size == 0) [[unlikely]] {
-		LOG_PROTOCOL_NEW("Client removed no streams for connection id: {}", connectionId);
+		LOG_PROTOCOL("Client removed no streams for connection id: {}", connectionId);
 		return;
 	}
 
-	// TODO: Lazy evaluation if logging level is enabled
-	std::string message{ std::format("Client removed {} stream(s) with id:", size) };
-	for (size_t index{}; index < size; ++index) {
-		std::format_to(std::back_inserter(message), " {},", streamKeys[index].GetStreamId());
-	}
-	message.pop_back();
+	if (Log::IsLevelEnabled(Log::Level::Protocol)) {
+		std::string message{ std::format("Client removed {} stream(s) with id:", size) };
+		for (size_t index{}; index < size; ++index) {
+			std::format_to(std::back_inserter(message), " {},", streamKeys[index].GetStreamId());
+		}
+		message.pop_back();
 
-	LOG_PROTOCOL_NEW("{}, for connection id: {}", message, connectionId);
+		LOG_PROTOCOL("{}, for connection id: {}", message, connectionId);
+	}
 
 	for (size_t index{}; index < size; ++index) {
 		HandleStreamFailed(streamKeys[index].GetStreamId(), Issue::DistributorStopped);
@@ -1842,7 +1840,7 @@ FORCE_INLINE [[nodiscard]] bool IHandlerBase::SetStream(
 	}
 
 	if (isOpenedOrPending) [[unlikely]] {
-		LOG_WARNING_NEW("Stream id: {} cannot be re assigned to new connection during its current state", streamId);
+		LOG_WARNING("Stream id: {} cannot be re assigned to new connection during its current state", streamId);
 		return false;
 	}
 
@@ -1856,11 +1854,11 @@ FORCE_INLINE [[nodiscard]] bool IHandlerBase::SetStream(
 	}
 
 	if (!isSuccess) [[unlikely]] {
-		LOG_ERROR_NEW("Stream id: {} is not assigned to handler connection id: {}", streamId, connectionId);
+		LOG_ERROR("Stream id: {} is not assigned to handler connection id: {}", streamId, connectionId);
 		return false;
 	}
 
-	LOG_PROTOCOL_NEW("Stream id: {} is assigned to handler connection id: {}", streamId, connectionId);
+	LOG_PROTOCOL("Stream id: {} is assigned to handler connection id: {}", streamId, connectionId);
 	return true;
 }
 
@@ -1879,7 +1877,7 @@ FORCE_INLINE [[nodiscard]] bool IHandlerBase::Collect(
 	const auto streamId{ data.GetStreamId() };
 	const auto connectionId{ recvBuffer.GetConnectionId() };
 	const StreamConnectionId streamConnectionId{ streamId, connectionId };
-	LOG_PROTOCOL_NEW("Collect {}, connection id: {}", data.ToString(), connectionId);
+	LOG_PROTOCOL("Collect {}, connection id: {}", data.ToString(), connectionId);
 
 	StreamBase* stream{};
 	do {
@@ -1898,8 +1896,8 @@ FORCE_INLINE [[nodiscard]] bool IHandlerBase::Collect(
 		if (receivedObjectHash != typeid(StreamStateResponse).hash_code()) [[unlikely]] {
 			// (1) Drop unread payload to keep the connection byte stream in sync
 			(void)recvBuffer.RecvTrunc(data.GetBufferSize() - sizeof(Data));
-			LOG_PROTOCOL_NEW("Drop object with hash: {} for unactive stream id: {}, connection id: {}",
-				receivedObjectHash, streamId, connectionId);
+			LOG_PROTOCOL("Drop object with hash: {} for unactive stream id: {}, connection id: {}", receivedObjectHash,
+				streamId, connectionId);
 			return true;
 		}
 
@@ -1907,7 +1905,7 @@ FORCE_INLINE [[nodiscard]] bool IHandlerBase::Collect(
 		if (bufferSize - sizeof(Data) != sizeof(StreamStateResponse)) [[unlikely]] {
 			// (1)
 			(void)recvBuffer.RecvTrunc(data.GetBufferSize() - sizeof(Data));
-			LOG_ERROR_NEW("Data contains unexpected stream state response size. {}", data.ToString());
+			LOG_ERROR("Data contains unexpected stream state response size. {}", data.ToString());
 			return true;
 		}
 
@@ -1929,8 +1927,8 @@ FORCE_INLINE [[nodiscard]] bool IHandlerBase::Collect(
 			}
 		} while (false);
 
-		LOG_WARNING_NEW("State: {} is reserved for unknown stream id: {}, connection id: {}",
-			EnumToString(state->state), streamId, connectionId);
+		LOG_WARNING("State: {} is reserved for unknown stream id: {}, connection id: {}", EnumToString(state->state),
+			streamId, connectionId);
 		return true;
 	}
 
@@ -1938,7 +1936,7 @@ FORCE_INLINE [[nodiscard]] bool IHandlerBase::Collect(
 		if (!m_application.IsRunning()) [[unlikely]] {
 			// (1)
 			(void)recvBuffer.RecvTrunc(data.GetBufferSize() - sizeof(Data));
-			LOG_PROTOCOL_NEW(
+			LOG_PROTOCOL(
 				"Application state is not running. Connection id: {}, collect {}", connectionId, data.ToString());
 			return true;
 		}
@@ -1951,8 +1949,8 @@ FORCE_INLINE [[nodiscard]] bool IHandlerBase::Collect(
 	if (receivedObjectHash != typeid(StreamStateResponse).hash_code()) [[unlikely]] {
 		// (1)
 		(void)recvBuffer.RecvTrunc(data.GetBufferSize() - sizeof(Data));
-		LOG_ERROR_NEW("Drop object with unknown hash: {}, stream id: {}, connection id: {}", receivedObjectHash,
-			streamId, connectionId);
+		LOG_ERROR("Drop object with unknown hash: {}, stream id: {}, connection id: {}", receivedObjectHash, streamId,
+			connectionId);
 		return true;
 	}
 
@@ -1960,7 +1958,7 @@ FORCE_INLINE [[nodiscard]] bool IHandlerBase::Collect(
 	if (bufferSize - sizeof(Data) != sizeof(StreamStateResponse)) [[unlikely]] {
 		// (1)
 		(void)recvBuffer.RecvTrunc(data.GetBufferSize() - sizeof(Data));
-		LOG_ERROR_NEW("Drop data with unexpected size of stream state response size. {}", data.ToString());
+		LOG_ERROR("Drop data with unexpected size of stream state response size. {}", data.ToString());
 		return true;
 	}
 
@@ -1971,7 +1969,7 @@ FORCE_INLINE [[nodiscard]] bool IHandlerBase::Collect(
 	const StreamStateResponse* state [[indeterminate]];
 	Data::GetPointerToObjectInBuffer(&state, recvBuffer.GetData());
 
-	LOG_PROTOCOL_NEW("State: {} is reserved for stream id: {}, connection id: {}", EnumToString(state->state), streamId,
+	LOG_PROTOCOL("State: {} is reserved for stream id: {}, connection id: {}", EnumToString(state->state), streamId,
 		connectionId);
 
 	switch (state->state) {
@@ -2007,8 +2005,8 @@ FORCE_INLINE [[nodiscard]] bool IHandlerBase::Collect(
 	}
 		return true;
 	default:
-		LOG_ERROR_NEW("Unknown state: {} is reserved for for stream id: {}, connection id {}:",
-			EnumToString(state->state), streamId, connectionId);
+		LOG_ERROR("Unknown state: {} is reserved for for stream id: {}, connection id {}:", EnumToString(state->state),
+			streamId, connectionId);
 		return true;
 	}
 }
@@ -2136,7 +2134,7 @@ FORCE_INLINE [[nodiscard]] bool Stream<Object, FObject>::SetConnectionData(
 	const std::shared_ptr<Connection::Data>& connectionData)
 {
 	if (connectionData == nullptr) [[unlikely]] {
-		LOG_WARNING_NEW(
+		LOG_WARNING(
 			"Reject attempt to set connection data as nullptr to stream id: ", m_id.load(std::memory_order_relaxed));
 		return false;
 	}
@@ -2147,7 +2145,7 @@ FORCE_INLINE [[nodiscard]] bool Stream<Object, FObject>::SetConnectionData(
 	}
 
 	m_connectionData = connectionData;
-	LOG_PROTOCOL_NEW("Stream id: {} is now related with connection id: {}", m_id.load(std::memory_order_relaxed),
+	LOG_PROTOCOL("Stream id: {} is now related with connection id: {}", m_id.load(std::memory_order_relaxed),
 		m_connectionData->GetConnectionId());
 
 	return true;
@@ -2172,7 +2170,7 @@ FORCE_INLINE [[nodiscard]] bool Stream<Object, FObject>::SetFilter(FO&& filter) 
 			break;
 		}
 
-		LOG_WARNING_NEW("Cannot reset filter on stream id: {} in {} state", streamId, EnumToString(state));
+		LOG_WARNING("Cannot reset filter on stream id: {} in {} state", streamId, EnumToString(state));
 		return false;
 	} while (false);
 
@@ -2183,7 +2181,7 @@ FORCE_INLINE [[nodiscard]] bool Stream<Object, FObject>::SetFilter(FO&& filter) 
 	filterValue.SetStreamObjectHash(typeid(Object).hash_code());
 	filterValue.SetTotalFilterSize(filterValue.GetObjects().size());
 
-	LOG_PROTOCOL_NEW("Client sets: {} for stream id: {}", filterValue.ToString(), streamId);
+	LOG_PROTOCOL("Client sets: {} for stream id: {}", filterValue.ToString(), streamId);
 
 	return true;
 }
@@ -2194,33 +2192,33 @@ FORCE_INLINE [[nodiscard]] bool Stream<Object, FObject>::Open(const Type type) n
 {
 	const auto streamId{ m_id.load(std::memory_order_relaxed) };
 	if (type != Type::Snapshot && type != Type::SnapshotAndLive) [[unlikely]] {
-		LOG_PROTOCOL_NEW("Client tries to open stream id: {} with invalid type: {}", streamId, EnumToString(type));
+		LOG_PROTOCOL("Client tries to open stream id: {} with invalid type: {}", streamId, EnumToString(type));
 		return false;
 	}
 
 	const Lock::AtomicRW::Guard<Lock::WRITE> _{ m_lock };
 
 	if (m_connectionData == nullptr) [[unlikely]] {
-		LOG_PROTOCOL_NEW("Client tries to open stream id {} without connection", streamId);
+		LOG_PROTOCOL("Client tries to open stream id {} without connection", streamId);
 		return false;
 	}
 
 	const Lock::AtomicRW::Guard<Lock::WRITE> _{ m_filterLock };
 
 	if (!m_filter.has_value()) [[unlikely]] {
-		LOG_PROTOCOL_NEW("Client tries to open stream id {} without filter", streamId);
+		LOG_PROTOCOL("Client tries to open stream id {} without filter", streamId);
 		return false;
 	}
 
 	if (m_state == State::Opened || m_state == State::Pending) [[unlikely]] {
-		LOG_PROTOCOL_NEW("Stream id {} is already in active state {}", streamId, EnumToString(m_state));
+		LOG_PROTOCOL("Stream id {} is already in active state {}", streamId, EnumToString(m_state));
 		return false;
 	}
 
 	auto& filterValue{ m_filter.value() };
 	filterValue.SetType(type);
 	m_state = State::Pending;
-	LOG_PROTOCOL_NEW("Client opens stream id {} with {}", streamId, filterValue.ToString());
+	LOG_PROTOCOL("Client opens stream id {} with {}", streamId, filterValue.ToString());
 
 	auto& connection{ m_connectionData->GetConnection() };
 
@@ -2251,12 +2249,12 @@ FORCE_INLINE void Stream<Object, FObject>::Close() noexcept
 		const Lock::AtomicRW::Guard<Lock::WRITE> _{ m_lock };
 
 		if (m_connectionData == nullptr) [[unlikely]] {
-			LOG_PROTOCOL_NEW("Client tries to close stream id {} without connection", oldId);
+			LOG_PROTOCOL("Client tries to close stream id {} without connection", oldId);
 			return;
 		}
 
 		if (m_state != State::Opened && m_state != State::Pending) [[unlikely]] {
-			LOG_PROTOCOL_NEW("Reject attempt to close stream id {} with state {}", oldId, EnumToString(m_state));
+			LOG_PROTOCOL("Reject attempt to close stream id {} with state {}", oldId, EnumToString(m_state));
 			return;
 		}
 
@@ -2267,7 +2265,7 @@ FORCE_INLINE void Stream<Object, FObject>::Close() noexcept
 		m_state = State::Closed;
 	}
 
-	LOG_PROTOCOL_NEW("Client closes stream id: {}, new stream id is: {}", oldId, newId);
+	LOG_PROTOCOL("Client closes stream id: {}, new stream id is: {}", oldId, newId);
 
 	StreamStateResponse state{ State::Closed, Issue::Empty };
 	(void)Send(m_connectionData->GetConnection(),
@@ -2290,7 +2288,7 @@ FORCE_INLINE void Stream<Object, FObject>::HandleObject(const uint64_t bufferSiz
 	if (bufferSize - sizeof(Data) != sizeof(Object)) [[unlikely]] {
 		// Drop unread payload to keep the connection byte stream in sync
 		(void)recvBuffer.RecvTrunc(bufferSize - sizeof(Data));
-		LOG_ERROR_NEW("Drop data with unexpected object size: {}. Stream id: {}, connection id: {}", bufferSize,
+		LOG_ERROR("Drop data with unexpected object size: {}. Stream id: {}, connection id: {}", bufferSize,
 			m_id.load(std::memory_order_relaxed), recvBuffer.GetConnectionId());
 		return;
 	}
@@ -2395,14 +2393,13 @@ FORCE_INLINE [[nodiscard]] Issue Distributor<FObjects...>::StreamData::SetFilter
 	auto* const filterPtr{ std::get_if<Filter<FObject>>(&m_filter) };
 	if (filterPtr == nullptr) [[unlikely]] {
 		if (m_filterObjectHash != typeid(FObject).hash_code()) [[unlikely]] {
-			LOG_ERROR_NEW(
-				"Filter object hash: {} is not set for stream id: {} as it is different from expected hash: {}",
+			LOG_ERROR("Filter object hash: {} is not set for stream id: {} as it is different from expected hash: {}",
 				typeid(FObject).hash_code(), m_streamId, m_filterObjectHash);
 			return Issue::FilterObjectHashMismatch;
 		}
 
-		LOG_ERROR_NEW("Filter to be updated with object hash: {} is not found. Stream id: {} ",
-			typeid(FObject).hash_code(), m_streamId);
+		LOG_ERROR("Filter to be updated with object hash: {} is not found. Stream id: {} ", typeid(FObject).hash_code(),
+			m_streamId);
 		return Issue::FilterNotFound;
 	}
 
@@ -2479,7 +2476,7 @@ FORCE_INLINE void Distributor<FObjects...>::Streams::RemoveStream(const StreamCo
 		m_streamConnectionIdToStreamData.erase(key);
 	}
 
-	LOG_PROTOCOL_NEW("Removed stream id: {}, connection id: {}", key.GetStreamId(), key.GetConnectionId());
+	LOG_PROTOCOL("Removed stream id: {}, connection id: {}", key.GetStreamId(), key.GetConnectionId());
 }
 
 template <typename... FObjects>
@@ -2492,7 +2489,7 @@ FORCE_INLINE void Distributor<FObjects...>::Streams::AddSteam(StreamConnectionId
 		m_streamConnectionIdToStreamData.emplace(std::move(key), std::move(streamData));
 	}
 
-	LOG_PROTOCOL_NEW("Added stream id: {}, connection id: {}", key.GetStreamId(), key.GetConnectionId());
+	LOG_PROTOCOL("Added stream id: {}, connection id: {}", key.GetStreamId(), key.GetConnectionId());
 }
 
 template <typename... FObjects>
@@ -2541,7 +2538,7 @@ FORCE_INLINE void Distributor<FObjects...>::Stop() noexcept
 			return;
 		}
 
-		LOG_PROTOCOL_NEW(
+		LOG_PROTOCOL(
 			"Distributor starts removing information about {} stream(s)", m_streamConnectionIdToStreamData.size());
 		const StreamStateResponse state{ State::Failed, Issue::DistributorStopped };
 		const auto hash{ typeid(StreamStateResponse).hash_code() };
@@ -2584,7 +2581,7 @@ FORCE_INLINE void Distributor<FObjects...>::ClearActiveStreamsForConnectionId(co
 	}
 
 	auto size{ streamKeys.size() };
-	LOG_PROTOCOL_NEW("Distributor starts removing {} stream(s) for connection id: {}", size, connectionId);
+	LOG_PROTOCOL("Distributor starts removing {} stream(s) for connection id: {}", size, connectionId);
 
 	{
 		const Lock::AtomicRW::Guard<Lock::WRITE> _{ m_streamConnectionIdToStreamDataLock };
@@ -2606,18 +2603,19 @@ FORCE_INLINE void Distributor<FObjects...>::ClearActiveStreamsForConnectionId(co
 	}
 
 	if (size == 0) [[unlikely]] {
-		LOG_PROTOCOL_NEW("Distributor removed no streams for connection id: {}", connectionId);
+		LOG_PROTOCOL("Distributor removed no streams for connection id: {}", connectionId);
 		return;
 	}
 
-	// TODO: Lazy evaluation if logging level is enabled
-	std::string message{ std::format("Distributor removed {} stream(s): with id:", size) };
-	for (size_t index{}; index < size; ++index) {
-		std::format_to(std::back_inserter(message), " {},", streamKeys[index].GetStreamId());
-	}
-	message.pop_back();
+	if (Log::IsLevelEnabled(Log::Level::Protocol)) {
+		std::string message{ std::format("Distributor removed {} stream(s): with id:", size) };
+		for (size_t index{}; index < size; ++index) {
+			std::format_to(std::back_inserter(message), " {},", streamKeys[index].GetStreamId());
+		}
+		message.pop_back();
 
-	LOG_PROTOCOL_NEW("{}, for connection id: {}", message, connectionId);
+		LOG_PROTOCOL("{}, for connection id: {}", message, connectionId);
+	}
 }
 
 template <typename... FObjects>
@@ -2628,7 +2626,7 @@ FORCE_INLINE void Distributor<FObjects...>::StreamExternalAction(
 	const StreamConnectionId streamConnectionId{ streamId, connectionId };
 	switch (response->state) {
 	case State::Closed: {
-		LOG_PROTOCOL_NEW("Client closed stream id: {}, connection id: {}", streamId, connectionId);
+		LOG_PROTOCOL("Client closed stream id: {}, connection id: {}", streamId, connectionId);
 
 		const StreamStateResponse state{ State::Closed, Issue::Empty };
 		std::shared_ptr<StreamData> streamData;
@@ -2642,7 +2640,7 @@ FORCE_INLINE void Distributor<FObjects...>::StreamExternalAction(
 		}
 
 		if (streamData == nullptr) [[unlikely]] {
-			LOG_ERROR_NEW("Have not stream data for stream id: {}, connection id: {}", streamId, connectionId);
+			LOG_ERROR("Have not stream data for stream id: {}, connection id: {}", streamId, connectionId);
 			return;
 		}
 
@@ -2654,7 +2652,7 @@ FORCE_INLINE void Distributor<FObjects...>::StreamExternalAction(
 	}
 		return;
 	default:
-		LOG_WARNING_NEW("Unexpected stream state for external action: {}, stream id: {}, connection id: {}",
+		LOG_WARNING("Unexpected stream state for external action: {}, stream id: {}, connection id: {}",
 			EnumToString(response->state), streamId, connectionId);
 		return;
 	}
@@ -2672,12 +2670,12 @@ FORCE_INLINE void Distributor<FObjects...>::Collect(
 	StreamConnectionId streamConnectionId{ streamId, connectionId };
 
 	if (!m_application.IsRunning()) [[unlikely]] {
-		LOG_PROTOCOL_NEW("Application state is not Running, collect {}, stream id: {}, connection id: {}",
-			data.ToString(), streamId, connectionId);
+		LOG_PROTOCOL("Application state is not Running, collect {}, stream id: {}, connection id: {}", data.ToString(),
+			streamId, connectionId);
 		return;
 	}
 
-	LOG_PROTOCOL_NEW("Collect {}, stream id: {}, connection id: {}", data.ToString(), streamId, connectionId);
+	LOG_PROTOCOL("Collect {}, stream id: {}, connection id: {}", data.ToString(), streamId, connectionId);
 
 	const auto dataHash{ data.GetObjectHash() };
 	if (typeid(Filter<FObject>).hash_code() == dataHash) {
@@ -2716,7 +2714,7 @@ FORCE_INLINE void Distributor<FObjects...>::Collect(
 			}
 
 			if (!result.second) [[unlikely]] {
-				LOG_ERROR_NEW("Stream id: {} is already opened for connection id: {}", streamId, connectionId);
+				LOG_ERROR("Stream id: {} is already opened for connection id: {}", streamId, connectionId);
 
 				const StreamStateResponse response{ State::Failed, Issue::StreamIsAlreadyOpened };
 				const Data dataResponse{ streamId, typeid(StreamStateResponse).hash_code(),
@@ -2734,15 +2732,15 @@ FORCE_INLINE void Distributor<FObjects...>::Collect(
 		if (isFilterNotEmpty) {
 			const Lock::AtomicRW::Guard<Lock::WRITE> _{ streamData->GetLock() };
 			streamData->template SetFilter<FObject>(*filter);
-			LOG_PROTOCOL_NEW("Waiting filter objects for new stream id: {}, connection id: {}. {}", streamId,
-				connectionId, streamData->ToString());
+			LOG_PROTOCOL("Waiting filter objects for new stream id: {}, connection id: {}. {}", streamId, connectionId,
+				streamData->ToString());
 			return;
 		}
 
 		{
 			const Lock::AtomicRW::Guard<Lock::WRITE> _{ streamData->GetLock() };
 			streamData->template SetFilter<FObject>(*filter);
-			LOG_PROTOCOL_NEW("Instantly open new stream id: {}, connection id: {}. {}", streamId, connectionId,
+			LOG_PROTOCOL("Instantly open new stream id: {}, connection id: {}. {}", streamId, connectionId,
 				streamData->ToString());
 		}
 
@@ -2782,7 +2780,7 @@ FORCE_INLINE void Distributor<FObjects...>::Collect(
 	}
 
 	if (streamData == nullptr) [[unlikely]] {
-		LOG_ERROR_NEW("Have not stream data for stream id: {}, connection id: {}", streamId, connectionId);
+		LOG_ERROR("Have not stream data for stream id: {}, connection id: {}", streamId, connectionId);
 
 		const StreamStateResponse response{ State::Failed, Issue::StreamDoesNotExist };
 		const Data dataResponse{ streamId, typeid(StreamStateResponse).hash_code(), sizeof(StreamStateResponse) };
@@ -2819,8 +2817,7 @@ FORCE_INLINE void Distributor<FObjects...>::Collect(
 		}
 
 		if (isActive) {
-			LOG_PROTOCOL_NEW(
-				"Got last filter object and open stream id: {}, connection id: {}", streamId, connectionId);
+			LOG_PROTOCOL("Got last filter object and open stream id: {}, connection id: {}", streamId, connectionId);
 
 			StreamStateResponse response{ State::Opened, Issue::Empty };
 			const Data dataResponse{ streamId, typeid(StreamStateResponse).hash_code(), sizeof(StreamStateResponse) };
@@ -2868,12 +2865,11 @@ FORCE_INLINE void Distributor<FObjects...>::Collect(
 			return;
 		}
 
-		LOG_PROTOCOL_NEW("Got filter object for stream id: {}, connection id: {}", streamId, connectionId);
+		LOG_PROTOCOL("Got filter object for stream id: {}, connection id: {}", streamId, connectionId);
 		return;
 	}
 
-	LOG_ERROR_NEW(
-		"Unknown hash has been reserved: {}, stream id: {}, connection id: {}", dataHash, streamId, connectionId);
+	LOG_ERROR("Unknown hash has been reserved: {}, stream id: {}, connection id: {}", dataHash, streamId, connectionId);
 
 	// Locks inside
 	streamData->GetStreams().RemoveStream(streamConnectionId);
@@ -2908,7 +2904,7 @@ FORCE_INLINE [[nodiscard]] bool Distributor<FObjects...>::SendObjectsToStream(St
 	{
 		const Lock::AtomicRW::Guard<Lock::READ> _{ streamData.GetLock() };
 		if (!streamData.IsActive()) [[unlikely]] {
-			LOG_PROTOCOL_NEW(
+			LOG_PROTOCOL(
 				"Stream id: {} is not active. Connection id: {}", streamData.GetStreamId(), connection.GetId());
 			return true;
 		}
@@ -2918,7 +2914,7 @@ FORCE_INLINE [[nodiscard]] bool Distributor<FObjects...>::SendObjectsToStream(St
 	}
 
 	if (filter == nullptr) [[unlikely]] {
-		LOG_ERROR_NEW(
+		LOG_ERROR(
 			"Filter is not set for stream id: {}, connection id: {}", streamData.GetStreamId(), connection.GetId());
 
 		const StreamConnectionId streamConnectionId{ streamData.GetStreamId(), connection.GetId() };
@@ -2934,7 +2930,7 @@ FORCE_INLINE [[nodiscard]] bool Distributor<FObjects...>::SendObjectsToStream(St
 	}
 
 	const Data data{ streamData.GetStreamId(), typeid(Object).hash_code(), sizeof(Object) };
-	LOG_PROTOCOL_NEW("Try to send {} objects to stream id: {} connection id: {}", objectsSize, data.GetStreamId(),
+	LOG_PROTOCOL("Try to send {} objects to stream id: {} connection id: {}", objectsSize, data.GetStreamId(),
 		connection.GetId());
 
 	if (filter->GetTotalFilterSize() == 0) {
@@ -3008,7 +3004,7 @@ FORCE_INLINE void Distributor<FObjects...>::SendNewObject(
 		const Lock::AtomicRW::Guard<Lock::READ> _{ streams->GetLock() };
 		const auto& streamsContainer{ streams->GetStreams() };
 		if (streamsContainer.empty()) {
-			LOG_PROTOCOL_NEW("No active streams for object hash: {}", objectHash);
+			LOG_PROTOCOL("No active streams for object hash: {}", objectHash);
 			return;
 		}
 
@@ -3045,7 +3041,7 @@ FORCE_INLINE [[nodiscard]] bool Distributor<FObjects...>::SendObjectToStreamImpl
 	{
 		const Lock::AtomicRW::Guard<Lock::READ> _{ streamData.GetLock() };
 		if (!streamData.IsActive()) [[unlikely]] {
-			LOG_PROTOCOL_NEW(
+			LOG_PROTOCOL(
 				"Stream id: {} is not active. Connection id: {}", streamData.GetStreamId(), connection.GetId());
 			return true;
 		}
@@ -3055,7 +3051,7 @@ FORCE_INLINE [[nodiscard]] bool Distributor<FObjects...>::SendObjectToStreamImpl
 	}
 
 	if (filter == nullptr) [[unlikely]] {
-		LOG_ERROR_NEW(
+		LOG_ERROR(
 			"Filter is not set for stream id: {}, connection id: {}", streamData.GetStreamId(), connection.GetId());
 
 		if constexpr (CleanupPolicy == CLEANUP_INSIDE) {
@@ -3072,8 +3068,7 @@ FORCE_INLINE [[nodiscard]] bool Distributor<FObjects...>::SendObjectToStreamImpl
 		return false;
 	}
 
-	LOG_PROTOCOL_NEW(
-		"Try to send object to stream id: {} connection id: {}", streamData.GetStreamId(), connection.GetId());
+	LOG_PROTOCOL("Try to send object to stream id: {} connection id: {}", streamData.GetStreamId(), connection.GetId());
 
 	if (filter->GetTotalFilterSize() == 0) {
 		if (!Send(connection, { streamData.GetStreamId(), typeid(Object).hash_code(), sizeof(Object) }, &object))

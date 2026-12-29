@@ -20,8 +20,10 @@
 #define MSAPI_APPLICATION_H
 
 #include "../help/helper.h"
+#include "../help/json.h"
 #include "../protocol/standard.h"
 #include "connection.inl"
+#include <charconv>
 #include <string>
 #include <variant>
 
@@ -120,11 +122,11 @@ FORCE_INLINE [[nodiscard]] bool Application();
  * application callbacks will be called.
  * @brief Running state - application is working.
  *
- * @brief UNIX signals handling can be realized by macros MSAPI_APPLICATION_SIGNAL_HANDLER before main function,
- * MSAPI_APPLICATION_SIGNAL_ACTION inside and assign server pointer to app variable which is defined inside
- * MSAPI_APPLICATION_SIGNAL_HANDLER. Signal handler calls HandleDeleteRequest before default action. Defined for: SIGHUP
- * (1), SIGINT (2), SIGQUIT (3), SIGILL (4), SIGABRT (6), SIGFPE (8), SIGUSR1 (10), SIGSEGV (11), SIGUSR2 (12), SIGPIPE
- * (13), SIGALRM (14), SIGTERM (15), SIGVTALRM (26), SIGPROF (27).
+ * @note Applications that handle termination signals block them with SignalHandler::Block() before creating
+ * threads. After application initialization, the signal thread can call HandleDeleteRequest() even before
+ * Server::Start() begins listening.
+ *
+ * @see SignalHandler, Server::Start.
  */
 class Application {
 public:
@@ -279,8 +281,7 @@ public:
 			, m_durationType{ durationType }
 		{
 			if (UINT64(durationType) >= UINT64(Timer::Duration::Type::Max)) [[unlikely]] {
-
-				LOG_WARNING_NEW("Invalid duration type for parameter {}, type: {}. Nanoseconds is used", name,
+				LOG_WARNING("Invalid duration type for parameter {}, type: {}. Nanoseconds is used", name,
 					Timer::Duration::EnumToString(durationType));
 			}
 		}
@@ -416,8 +417,7 @@ public:
 			, m_durationType{ durationType }
 		{
 			if (UINT64(durationType) >= UINT64(Timer::Duration::Type::Max)) [[unlikely]] {
-
-				LOG_WARNING_NEW("Invalid duration type for parameter {}, type: {}. Nanoseconds is used", name,
+				LOG_WARNING("Invalid duration type for parameter {}, type: {}. Nanoseconds is used", name,
 					Timer::Duration::EnumToString(durationType));
 			}
 		}
@@ -494,9 +494,12 @@ public:
 	 * @brief Handle pause request from External application. Already defined in Server class, but can be
 	 * overridden. Default behavior: apply Paused state if application is in a running state.
 	 *
+	 * @attention Overrides must handle failures locally. Server::HandleDeleteRequest() calls Stop() after
+	 * this callback returns, and subsequent delete requests cannot retry the shutdown.
+	 *
 	 * @test Yes.
 	 */
-	virtual void HandlePauseRequest();
+	virtual void HandlePauseRequest() noexcept;
 
 	/**************************
 	 * @brief Handle modify request from External application. Already defined in Server class, but can be
@@ -786,96 +789,6 @@ protected:
 	HandlePauseRequest();
 
 /**************************
- * @brief Create signal handler for UNIX signals. Should be placed before a main function.
- *
- * @param app (out) Pointer to application [MSAPI::Application*].
- * @param SignalDelete (out) Signal handler for deleting application [void(*)(int)].
- */
-#define MSAPI_APPLICATION_SIGNAL_HANDLER                                                                               \
-	MSAPI::Application* app;                                                                                           \
-	void SignalDelete([[maybe_unused]] const int signal) { app->HandleDeleteRequest(); }
-
-/**************************
- * @brief Set of actions for UNIX signals handling. Should be placed in the beginning of a main function.
- *
- * @param sa (out) Structure with signal handler [sigaction].
- * @param SignalDelete (in) Signal handler for deleting application [void(*)(int)].
- */
-#define MSAPI_APPLICATION_SIGNAL_ACTION                                                                                \
-	struct sigaction sa;                                                                                               \
-	sa.sa_handler = SignalDelete;                                                                                      \
-	sa.sa_flags = static_cast<int>(SA_RESETHAND);                                                                      \
-	/*                                                                                                                 \
-		SIGKILL and SIGSTOP cannot be caught, blocked, or ignored                                                      \
-	*/                                                                                                                 \
-	/*                                                                                                                 \
-		The SIGABRT signal is sent to a process to tell it to abort, i.e. to terminate. The signal is usually          \
-		initiated by the process itself when it calls abort function of the C Standard Library, but it can be sent to  \
-		the process from outside like any other signal.                                                                \
-	*/                                                                                                                 \
-	sigaction(SIGABRT, &sa, nullptr);                                                                                  \
-	/*                                                                                                                 \
-		The SIGALRM, SIGVTALRM and SIGPROF signal is sent to a process when the time limit specified in a call to a    \
-		preceding alarm setting function (such as setitimer) elapses. SIGALRM is sent when real or clock time elapses. \
-		SIGVTALRM is sent when CPU time used by the process elapses. SIGPROF is sent when CPU time used by the process \
-		and by the system on behalf of the process elapses.                                                            \
-	*/                                                                                                                 \
-	sigaction(SIGALRM, &sa, nullptr);                                                                                  \
-	sigaction(SIGVTALRM, &sa, nullptr);                                                                                \
-	sigaction(SIGPROF, &sa, nullptr);                                                                                  \
-	/*                                                                                                                 \
-		The SIGFPE signal is sent to a process when it executes an erroneous arithmetic operation, such as division by \
-		zero (the name "FPE", standing for floating-point exception, is a misnomer as the signal covers                \
-		integer-arithmetic errors as well).                                                                            \
-	*/                                                                                                                 \
-	sigaction(SIGFPE, &sa, nullptr);                                                                                   \
-	/*                                                                                                                 \
-		The SIGHUP signal is sent to a process when its controlling terminal is closed. It was originally designed to  \
-		notify the process of a serial line drop (a hangup). In modern systems, this signal usually means that the     \
-		controlling pseudo or virtual terminal has been closed. Many daemons will reload their configuration files     \
-		and reopen their logfiles instead of exiting when receiving this signal. nohup is a command to make a command  \
-		ignore the signal.                                                                                             \
-	*/                                                                                                                 \
-	sigaction(SIGHUP, &sa, nullptr);                                                                                   \
-	/*                                                                                                                 \
-		The SIGILL signal is sent to a process when it attempts to execute an illegal, malformed, unknown, or          \
-		privileged instruction.                                                                                        \
-	*/                                                                                                                 \
-	sigaction(SIGILL, &sa, nullptr);                                                                                   \
-	/*                                                                                                                 \
-		The SIGINT signal is sent to a process by its controlling terminal when a user wishes to interrupt the         \
-		process. This is typically initiated by pressing Ctrl-C, but on some systems, the "delete" character or        \
-		"break" key can be used.                                                                                       \
-	*/                                                                                                                 \
-	sigaction(SIGINT, &sa, nullptr);                                                                                   \
-	/*                                                                                                                 \
-		The SIGPIPE signal is sent to a process when it attempts to write to a pipe without a process connected to the \
-		other end.                                                                                                     \
-	*/                                                                                                                 \
-	sigaction(SIGPIPE, &sa, nullptr);                                                                                  \
-	/*                                                                                                                 \
-		The SIGQUIT signal is sent to a process by its controlling terminal when the user requests that the process    \
-		quit and perform a core dump.                                                                                  \
-	*/                                                                                                                 \
-	sigaction(SIGQUIT, &sa, nullptr);                                                                                  \
-	/*                                                                                                                 \
-		The SIGSEGV signal is sent to a process when it makes an invalid virtual memory reference, or segmentation     \
-		fault, i.e. when it performs a segmentation violation.                                                         \
-	*/                                                                                                                 \
-	sigaction(SIGSEGV, &sa, nullptr);                                                                                  \
-	/*                                                                                                                 \
-		The SIGTERM signal is sent to a process to request its termination. Unlike the SIGKILL signal, it can be       \
-		caught and interpreted or ignored by the process. This allows the process to perform nice termination          \
-		releasing resources and saving state if appropriate. SIGINT is nearly identical to SIGTERM.                    \
-	*/                                                                                                                 \
-	sigaction(SIGTERM, &sa, nullptr);                                                                                  \
-	/*                                                                                                                 \
-		The SIGUSR1 and SIGUSR2 signals are sent to a process to indicate user-defined conditions.                     \
-	*/                                                                                                                 \
-	sigaction(SIGUSR1, &sa, nullptr);                                                                                  \
-	sigaction(SIGUSR2, &sa, nullptr);
-
-/**************************
  * @brief Parse parameters from manager. If required parameters are invalid or absent, error will be printed in cerr and
  * 1 is returned. Number of out variables will be initialized with parsed values, and some of them described in the
  * following list.
@@ -886,12 +799,14 @@ protected:
  * @param ip (out) IP address of application [std::string]. INADDR_LOOPBACK by default.
  * @param port (out) Port of application [unsigned short]. Can't be equal to zero.
  * @param managerPort (out) Port of manager [unsigned short]. Can't be equal to zero.
- * @param logLevel (internal) Level of logging, WARNING by default.
- * @param logInConsole (internal) Enable logging in console, false by default.
- * @param logInFile (internal) Enable logging in file, false by default.
- * @param separateDaysLogging (internal) Enable separating log files by days, true by default.
+ * @param logLevel (internal) Level of logging, if empty - default level will be used.
+ * @param logInConsole (internal) Control logging in console, if empty - default behavior will be used.
+ * @param logInFile (internal) Control logging in file, if empty - default behavior will be used.
+ * @param separateDaysLogging (internal) Control separating log files by days, if empty - default behavior will be used.
  *
- * @return 0 if something went wrong, otherwise 1.
+ * @return 1 from the enclosing function on failure. Execution continues after the macro on success.
+ *
+ * @test Yes.
  */
 #define MSAPI_PARSE_PARAMETERS_FROM_MANAGER                                                                            \
 	MSAPI::Json parameters{ argv[1] };                                                                                 \
@@ -910,7 +825,6 @@ protected:
 			std::cerr << "Invalid type of name in parameters, string is expected." << std::endl;                       \
 		}                                                                                                              \
 	}                                                                                                                  \
-	MSAPI::logger.SetName(name);                                                                                       \
                                                                                                                        \
 	unsigned int ip{ INADDR_LOOPBACK };                                                                                \
 	if (const auto* ipStr{ parameters.GetValue("ip") }; ipStr != nullptr) {                                            \
@@ -987,34 +901,21 @@ protected:
 		return 1;                                                                                                      \
 	}                                                                                                                  \
                                                                                                                        \
-	std::string executablePath;                                                                                        \
-	executablePath.resize(512);                                                                                        \
-	MSAPI::Helper::GetExecutableDir(executablePath);                                                                   \
-	if (executablePath.empty()) {                                                                                      \
-		std::cerr << "Cannot get executable path." << std::endl;                                                       \
-		return 1;                                                                                                      \
-	}                                                                                                                  \
-                                                                                                                       \
-	MSAPI::logger.SetParentPath(executablePath + "../");                                                               \
-                                                                                                                       \
 	if (const auto* logLevelStr{ parameters.GetValue("logLevel") }; logLevelStr != nullptr) {                          \
 		if (const auto* value{ std::get_if<std::string>(&logLevelStr->GetValue()) }; value != nullptr) {               \
 			if (!value->empty()) {                                                                                     \
 				unsigned short logLevel{};                                                                             \
 				const auto error{ std::from_chars(value->data(), value->data() + value->size(), logLevel).ec };        \
 				if (error == std::errc{}) {                                                                            \
-					if (logLevel < U(MSAPI::Log::Level::ERROR) || logLevel > U(MSAPI::Log::Level::PROTOCOL)) {         \
+					if (logLevel < U(MSAPI::Log::Level::Error) || logLevel > U(MSAPI::Log::Level::Protocol)) {         \
 						std::cerr << "Invalid log level in parameters: " << *value << "." << std::endl;                \
 						return 1;                                                                                      \
 					}                                                                                                  \
-					MSAPI::logger.SetLevelSave(static_cast<MSAPI::Log::Level>(logLevel));                              \
+					if (!MSAPI::Log::logger.SetLevel(static_cast<MSAPI::Log::Level>(logLevel))) {                      \
+						std::cerr << "Failed to set log level." << std::endl;                                          \
+						return 1;                                                                                      \
+					}                                                                                                  \
 				}                                                                                                      \
-				else {                                                                                                 \
-					MSAPI::logger.SetLevelSave(MSAPI::Log::Level::WARNING);                                            \
-				}                                                                                                      \
-			}                                                                                                          \
-			else {                                                                                                     \
-				MSAPI::logger.SetLevelSave(MSAPI::Log::Level::WARNING);                                                \
 			}                                                                                                          \
 		}                                                                                                              \
 		else {                                                                                                         \
@@ -1022,51 +923,59 @@ protected:
 			return 1;                                                                                                  \
 		}                                                                                                              \
 	}                                                                                                                  \
-	else {                                                                                                             \
-		MSAPI::logger.SetLevelSave(MSAPI::Log::Level::WARNING);                                                        \
-	}                                                                                                                  \
                                                                                                                        \
 	if (const auto* logInConsoleStr{ parameters.GetValue("logInConsole") }; logInConsoleStr != nullptr) {              \
 		if (const auto* value{ std::get_if<std::string>(&logInConsoleStr->GetValue()) }; value != nullptr) {           \
-			MSAPI::logger.SetToConsole(*value == "true");                                                              \
+			if (!MSAPI::Log::logger.SetToConsole(*value == "true")) {                                                  \
+				std::cerr << "Failed to set log to console." << std::endl;                                             \
+				return 1;                                                                                              \
+			}                                                                                                          \
 		}                                                                                                              \
 		else {                                                                                                         \
 			std::cerr << "Invalid type of log in console in parameters, string is expected." << std::endl;             \
 			return 1;                                                                                                  \
 		}                                                                                                              \
 	}                                                                                                                  \
-	else {                                                                                                             \
-		MSAPI::logger.SetToConsole(false);                                                                             \
-	}                                                                                                                  \
                                                                                                                        \
 	if (const auto* logInFileStr{ parameters.GetValue("logInFile") }; logInFileStr != nullptr) {                       \
 		if (const auto* value{ std::get_if<std::string>(&logInFileStr->GetValue()) }; value != nullptr) {              \
-			MSAPI::logger.SetToFile(*value == "true");                                                                 \
+			if (!MSAPI::Log::logger.SetToFile(*value == "true")) {                                                     \
+				std::cerr << "Failed to set log to file." << std::endl;                                                \
+				return 1;                                                                                              \
+			}                                                                                                          \
 		}                                                                                                              \
 		else {                                                                                                         \
 			std::cerr << "Invalid type of log in file in parameters, string is expected." << std::endl;                \
 			return 1;                                                                                                  \
 		}                                                                                                              \
 	}                                                                                                                  \
-	else {                                                                                                             \
-		MSAPI::logger.SetToFile(false);                                                                                \
-	}                                                                                                                  \
                                                                                                                        \
 	if (const auto* separateDaysLoggingStr{ parameters.GetValue("separateDaysLogging") };                              \
 		separateDaysLoggingStr != nullptr) {                                                                           \
                                                                                                                        \
 		if (const auto* value{ std::get_if<std::string>(&separateDaysLoggingStr->GetValue()) }; value != nullptr) {    \
-			MSAPI::logger.SetSeparateDays(*value == "true");                                                           \
+			if (!MSAPI::Log::logger.SetDoSeparateDays(*value == "true")) {                                             \
+				std::cerr << "Failed to set separate days logging" << std::endl;                                       \
+				return 1;                                                                                              \
+			}                                                                                                          \
 		}                                                                                                              \
 		else {                                                                                                         \
 			std::cerr << "Invalid type of separate days logging in parameters, string is expected." << std::endl;      \
 			return 1;                                                                                                  \
 		}                                                                                                              \
 	}                                                                                                                  \
-	else {                                                                                                             \
-		MSAPI::logger.SetSeparateDays(true);                                                                           \
+                                                                                                                       \
+	std::string executablePath;                                                                                        \
+	executablePath.resize(512);                                                                                        \
+	MSAPI::Helper::GetExecutableDir(executablePath);                                                                   \
+	if (executablePath.empty()) {                                                                                      \
+		std::cerr << "Failed to get executable directory." << std::endl;                                               \
+		return 1;                                                                                                      \
 	}                                                                                                                  \
                                                                                                                        \
-	MSAPI::logger.Start();
+	if (!MSAPI::Log::logger.Start(name, executablePath + "../logs/")) [[unlikely]] {                                   \
+		std::cerr << "Failed to start logger." << std::endl;                                                           \
+		return 1;                                                                                                      \
+	}
 
 #endif // MSAPI_APPLICATION_H

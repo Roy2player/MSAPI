@@ -159,8 +159,8 @@ Data::Data(const DataHeader& header, const void* buffer)
 			break;
 		case StandardType::Type::String: {
 			if (offset > m_bufferSize || m_bufferSize - offset < sizeof(uint64_t)) [[unlikely]] {
-				LOG_ERROR_NEW("Incomplete string size in standard message, key: {}, offset: {}, buffer size: {}, "
-							  "required size: {}",
+				LOG_ERROR("Incomplete string size in standard message, key: {}, offset: {}, buffer size: {}, "
+						  "required size: {}",
 					key, offset, m_bufferSize, sizeof(uint64_t));
 				return;
 			}
@@ -171,15 +171,15 @@ Data::Data(const DataHeader& header, const void* buffer)
 
 			if constexpr (sizeof(size_t) < sizeof(uint64_t)) {
 				if (stringSize > std::numeric_limits<size_t>::max()) [[unlikely]] {
-					LOG_ERROR_NEW("String size exceeds addressable size in standard message, key: {}, string size: {}, "
-								  "maximum size: {}",
+					LOG_ERROR("String size exceeds addressable size in standard message, key: {}, string size: {}, "
+							  "maximum size: {}",
 						key, stringSize, std::numeric_limits<size_t>::max());
 					return;
 				}
 			}
 
 			if (offset > m_bufferSize || stringSize > m_bufferSize - offset) [[unlikely]] {
-				LOG_ERROR_NEW(
+				LOG_ERROR(
 					"String exceeds standard message buffer, key: {}, string size: {}, offset: {}, buffer size: {}",
 					key, stringSize, offset, m_bufferSize);
 				return;
@@ -200,8 +200,8 @@ Data::Data(const DataHeader& header, const void* buffer)
 			break;
 		case StandardType::Type::TableData: {
 			if (offset > m_bufferSize || m_bufferSize - offset < sizeof(size_t)) [[unlikely]] {
-				LOG_ERROR_NEW("Incomplete table size in standard message, key: {}, offset: {}, buffer size: {}, "
-							  "required size: {}",
+				LOG_ERROR("Incomplete table size in standard message, key: {}, offset: {}, buffer size: {}, "
+						  "required size: {}",
 					key, offset, m_bufferSize, sizeof(size_t));
 				return;
 			}
@@ -210,7 +210,7 @@ Data::Data(const DataHeader& header, const void* buffer)
 			memcpy(&tableSize, &static_cast<const char*>(buffer)[offset], sizeof(size_t));
 
 			if (tableSize < sizeof(size_t) || tableSize > m_bufferSize - offset) [[unlikely]] {
-				LOG_ERROR_NEW(
+				LOG_ERROR(
 					"Invalid table size in standard message, key: {}, table size: {}, offset: {}, buffer size: {}", key,
 					tableSize, offset, m_bufferSize);
 				return;
@@ -220,8 +220,8 @@ Data::Data(const DataHeader& header, const void* buffer)
 			offset += tableSize;
 		} break;
 		default:
-			LOG_ERROR("Parsing of message object encountered an error, unsupported type: "
-				+ _S(static_cast<short>(type)) + ", key: " + _S(key));
+			LOG_ERROR("Parsing of message object encountered an error, unsupported type: {}, key: {}",
+				static_cast<short>(type), key);
 			return;
 		}
 		m_dataTypes.emplace(key, type);
@@ -234,7 +234,8 @@ void* Data::Encode() const
 {
 	void* buffer{ malloc(m_bufferSize) };
 	if (buffer == nullptr) [[unlikely]] {
-		LOG_ERROR_NEW("Cannot allocate memory for encoding data. Error №{}: {}", errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR("Cannot allocate memory for encoding data. Error №{}: {}", error, std::strerror(error));
 		return nullptr;
 	}
 
@@ -251,7 +252,7 @@ void* Data::Encode() const
 	for (const auto& [key, value] : m_data) {
 		const auto typeIter{ m_dataTypes.find(key) };
 		if (typeIter == m_dataTypes.end()) {
-			LOG_ERROR("Encoding of item has been skipped, unknown type, key: " + _S(key));
+			LOG_ERROR("Encoding of item has been skipped, unknown type, key: {}", key);
 			continue;
 		}
 		memcpy(&static_cast<char*>(buffer)[offset], &typeIter->second, sizeof(StandardType::Type));
@@ -319,7 +320,7 @@ std::string Data::ToString() const
 			[this, &key, &result](auto&& value) {
 				const auto typeIt{ m_dataTypes.find(key) };
 				if (typeIt == m_dataTypes.end()) {
-					LOG_ERROR("Printing of item has been skipped, unknown type, key: " + _S(key));
+					LOG_ERROR("Printing of item has been skipped, unknown type, key: {}", key);
 					return;
 				}
 				BI(result, "\n\t{} ({}) : ", key, StandardType::EnumToString(typeIt->second));
@@ -360,7 +361,7 @@ Free
 
 void Send(Connection& connection, const Data& data)
 {
-	LOG_PROTOCOL_NEW("Send {} to connection id: {}", data.ToString(), connection.GetId());
+	LOG_PROTOCOL("Send {} to connection id: {}", data.ToString(), connection.GetId());
 	AutoClearPtr<void> ptr{ data.Encode() };
 	if (ptr.Get() == nullptr) [[unlikely]] {
 		return;
@@ -375,7 +376,7 @@ void SendActionPause(Connection& connection)
 		uint64_t cipher{ CIPHER_ACTION_PAUSE };
 		uint64_t bufferSize{ DataHeader::HEADER_SIZE };
 	} buffer;
-	LOG_PROTOCOL_NEW("Send action pause to connection id: {}", connection.GetId());
+	LOG_PROTOCOL("Send action pause to connection id: {}", connection.GetId());
 
 	(void)connection.Send(&buffer, DataHeader::HEADER_SIZE, MSG_NOSIGNAL);
 }
@@ -386,7 +387,7 @@ void SendActionRun(Connection& connection)
 		uint64_t cipher{ CIPHER_ACTION_RUN };
 		uint64_t bufferSize{ DataHeader::HEADER_SIZE };
 	} buffer;
-	LOG_PROTOCOL_NEW("Send action run to connection id: {}", connection.GetId());
+	LOG_PROTOCOL("Send action run to connection id: {}", connection.GetId());
 
 	(void)connection.Send(&buffer, DataHeader::HEADER_SIZE, MSG_NOSIGNAL);
 }
@@ -397,7 +398,7 @@ void SendActionDelete(Connection& connection)
 		uint64_t cipher{ CIPHER_ACTION_DELETE };
 		uint64_t bufferSize{ DataHeader::HEADER_SIZE };
 	} buffer;
-	LOG_PROTOCOL_NEW("Send action delete to connection id: {}", connection.GetId());
+	LOG_PROTOCOL("Send action delete to connection id: {}", connection.GetId());
 
 	(void)connection.Send(&buffer, DataHeader::HEADER_SIZE, MSG_NOSIGNAL);
 }
@@ -408,7 +409,7 @@ void SendActionHello(Connection& connection)
 		uint64_t cipher{ CIPHER_ACTION_HELLO };
 		uint64_t bufferSize{ DataHeader::HEADER_SIZE };
 	} buffer;
-	LOG_PROTOCOL_NEW("Send action hello to connection id: {}", connection.GetId());
+	LOG_PROTOCOL("Send action hello to connection id: {}", connection.GetId());
 
 	(void)connection.Send(&buffer, DataHeader::HEADER_SIZE, MSG_NOSIGNAL);
 }
@@ -419,7 +420,7 @@ void SendMetadataRequest(Connection& connection)
 		uint64_t cipher{ CIPHER_METADATA_REQUEST };
 		uint64_t bufferSize{ DataHeader::HEADER_SIZE };
 	} buffer;
-	LOG_PROTOCOL_NEW("Send metadata request to connection id: {}", connection.GetId());
+	LOG_PROTOCOL("Send metadata request to connection id: {}", connection.GetId());
 
 	(void)connection.Send(&buffer, DataHeader::HEADER_SIZE, MSG_NOSIGNAL);
 }
@@ -430,7 +431,7 @@ void SendParametersRequest(Connection& connection)
 		uint64_t cipher{ CIPHER_PARAMETERS_REQUEST };
 		uint64_t bufferSize{ DataHeader::HEADER_SIZE };
 	} buffer;
-	LOG_PROTOCOL_NEW("Send parameters request to connection id: {}", connection.GetId());
+	LOG_PROTOCOL("Send parameters request to connection id: {}", connection.GetId());
 
 	(void)connection.Send(&buffer, DataHeader::HEADER_SIZE, MSG_NOSIGNAL);
 }

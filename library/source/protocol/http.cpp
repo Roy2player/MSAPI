@@ -19,7 +19,7 @@
 #include "http.h"
 #include "../help/helper.h"
 #include "../help/io.inl"
-#include "../help/log.h"
+#include "../help/log.inl"
 #include "../help/sha1.inl"
 #include "../server/application.h"
 #include <charconv>
@@ -204,7 +204,7 @@ Data::Data(MSAPI::RecvBuffer& recvBuffer)
 			}
 		}
 		else {
-			LOG_ERROR_NEW("Invalid HTTP message format, connection id: {} ", recvBuffer.GetConnectionId());
+			LOG_ERROR("Invalid HTTP message format, connection id: {} ", recvBuffer.GetConnectionId());
 			return;
 		}
 	}
@@ -270,7 +270,7 @@ Data::Data(MSAPI::RecvBuffer& recvBuffer)
 					continue;
 				}
 
-				LOG_ERROR_NEW(
+				LOG_ERROR(
 					"Unexpected symbol inside request start line, connection id: {}", recvBuffer.GetConnectionId());
 				return;
 			}
@@ -317,20 +317,20 @@ Data::Data(MSAPI::RecvBuffer& recvBuffer)
 			&& m_messageType != "HEAD" && m_messageType != "CONNECT" && m_messageType != "OPTIONS"
 			&& m_messageType != "TRACE" && m_messageType != "PATCH") {
 
-			LOG_ERROR_NEW(
+			LOG_ERROR(
 				"Invalid HTTP message type \"{}\", connection id: {}", m_messageType, recvBuffer.GetConnectionId());
 			return;
 		}
 		if (m_HTTPtype != "HTTP" && m_HTTPtype != "HTTPS") {
-			LOG_ERROR_NEW("Invalid HTTP type \"{}\", connection id: {}", m_HTTPtype, recvBuffer.GetConnectionId());
+			LOG_ERROR("Invalid HTTP type \"{}\", connection id: {}", m_HTTPtype, recvBuffer.GetConnectionId());
 			return;
 		}
 		if (m_version.empty()) {
-			LOG_ERROR_NEW("Empty HTTP version, connection id: {}", recvBuffer.GetConnectionId());
+			LOG_ERROR("Empty HTTP version, connection id: {}", recvBuffer.GetConnectionId());
 			return;
 		}
 		if (m_url.empty()) {
-			LOG_ERROR_NEW("Empty HTTP url, connection id: {}", recvBuffer.GetConnectionId());
+			LOG_ERROR("Empty HTTP url, connection id: {}", recvBuffer.GetConnectionId());
 			return;
 		}
 
@@ -406,19 +406,19 @@ Data::Data(MSAPI::RecvBuffer& recvBuffer)
 		}
 
 		if (m_HTTPtype != "HTTP" && m_HTTPtype != "HTTPS") {
-			LOG_ERROR_NEW("Invalid HTTP type: {}, connection id: {}", m_HTTPtype, recvBuffer.GetConnectionId());
+			LOG_ERROR("Invalid HTTP type: {}, connection id: {}", m_HTTPtype, recvBuffer.GetConnectionId());
 			return;
 		}
 		if (m_version.empty()) {
-			LOG_ERROR_NEW("Empty HTTP version, connection id: {}", recvBuffer.GetConnectionId());
+			LOG_ERROR("Empty HTTP version, connection id: {}", recvBuffer.GetConnectionId());
 			return;
 		}
 		if (m_code.empty()) {
-			LOG_ERROR_NEW("Empty HTTP code, connection id: {}", recvBuffer.GetConnectionId());
+			LOG_ERROR("Empty HTTP code, connection id: {}", recvBuffer.GetConnectionId());
 			return;
 		}
 		if (m_codeText.empty()) {
-			LOG_ERROR_NEW("Empty HTTP code text, connection id: {}", recvBuffer.GetConnectionId());
+			LOG_ERROR("Empty HTTP code text, connection id: {}", recvBuffer.GetConnectionId());
 			return;
 		}
 		m_isValid = true;
@@ -430,8 +430,8 @@ Data::Data(MSAPI::RecvBuffer& recvBuffer)
 			contentLengthPtr->data(), contentLengthPtr->data() + contentLengthPtr->size(), contentLength)
 							  .ec };
 		if (error != std::errc{}) {
-			LOG_ERROR("Cannot convert string to size_t: " + *contentLengthPtr
-				+ ". Error: " + std::make_error_code(error).message());
+			LOG_ERROR("Cannot convert string to size_t: {}. Error: {}", *contentLengthPtr,
+				std::make_error_code(error).message());
 			return;
 		}
 
@@ -576,10 +576,10 @@ bool Data::IsRequest() const noexcept { return m_isRequest; }
 		format = "video/webm";
 	}
 	else {
-		LOG_WARNING_NEW("Format is not supported: \"{}\"", m_format);
+		LOG_WARNING("Format is not supported: \"{}\"", m_format);
 		SString<64> contentType;
 		if (!contentType.Copy("text/") || !contentType.Concatenate(m_format)) [[unlikely]] {
-			LOG_WARNING_NEW("Content type exceeds capacity: {}, format: \"{}\"", contentType.GetCapacity(), m_format);
+			LOG_WARNING("Content type exceeds capacity: {}, format: \"{}\"", contentType.GetCapacity(), m_format);
 			(void)contentType.Copy("application/octet-stream");
 		}
 
@@ -588,7 +588,7 @@ bool Data::IsRequest() const noexcept { return m_isRequest; }
 
 	SString<64> contentType;
 	if (!contentType.Copy(format)) [[unlikely]] {
-		LOG_WARNING_NEW("Content type exceeds capacity: {}, content type: \"{}\"", contentType.GetCapacity(), format);
+		LOG_WARNING("Content type exceeds capacity: {}, content type: \"{}\"", contentType.GetCapacity(), format);
 		(void)contentType.Copy("application/octet-stream");
 	}
 
@@ -720,7 +720,7 @@ std::string Data::ToString() const
 
 	std::ifstream file{ std::string{ path }, std::ios::binary };
 	if (!file.is_open()) {
-		LOG_WARNING_NEW("File is not opened, path: \"{}\"", path);
+		LOG_WARNING("File is not opened, path: \"{}\"", path);
 		(void)Send404(connection, /*body=*/{}, /*contentType=*/{}, closeConnection);
 		return false;
 	}
@@ -794,7 +794,7 @@ std::string Data::ToString() const
 {
 	const auto* webSocketKey{ GetValue("Sec-WebSocket-Key") };
 	if (webSocketKey == nullptr) [[unlikely]] {
-		LOG_WARNING_NEW(
+		LOG_WARNING(
 			"Sec-WebSocket-Key header is missing in WebSocket upgrade request, connection id: {}", connection.GetId());
 		(void)Send404(connection, /*body=*/{}, /*contentType=*/{}, KEEP_CONNECTION_ALIVE);
 		return false;
@@ -802,7 +802,7 @@ std::string Data::ToString() const
 
 	if (const auto* webSocketVersion{ GetValue("Sec-WebSocket-Version") };
 		webSocketVersion == nullptr || *webSocketVersion != "13") {
-		LOG_WARNING_NEW("Unsupported Sec-WebSocket-Version header in WebSocket upgrade request, connection id: {}",
+		LOG_WARNING("Unsupported Sec-WebSocket-Version header in WebSocket upgrade request, connection id: {}",
 			connection.GetId());
 		(void)Send404(connection, /*body=*/{}, /*contentType=*/{}, KEEP_CONNECTION_ALIVE);
 		return false;
@@ -811,7 +811,7 @@ std::string Data::ToString() const
 	const auto webSocketKeySize{ webSocketKey->size() };
 	const auto acceptKeySize{ webSocketKeySize + WEB_SOCKET_GUID.size() };
 	if (acceptKeySize > 128) [[unlikely]] {
-		LOG_WARNING_NEW("Sec-WebSocket-Key header value is too long, connection id: {}", connection.GetId());
+		LOG_WARNING("Sec-WebSocket-Key header value is too long, connection id: {}", connection.GetId());
 		(void)Send404(connection, /*body=*/{}, /*contentType=*/{}, KEEP_CONNECTION_ALIVE);
 		return false;
 	}
@@ -833,7 +833,7 @@ std::string Data::ToString() const
 		m_HTTPtype, m_version, acceptKeyHash) };
 
 	const auto size{ response.length() };
-	LOG_PROTOCOL_NEW("Send response size: {} to connection id: {}", size, connection.GetId());
+	LOG_PROTOCOL("Send response size: {} to connection id: {}", size, connection.GetId());
 
 	return connection.Send(response.c_str(), size, MSG_CONFIRM);
 }
@@ -850,14 +850,14 @@ IHandler::IHandler(const MSAPI::Application* application)
 [[nodiscard]] bool IHandler::AddSourcePath(const std::string_view key, const std::string_view path) noexcept
 {
 	if (key.empty() || key.size() > 32 || key.find('\0') != std::string_view::npos) [[unlikely]] {
-		LOG_WARNING_NEW("Invalid source key: \"{}\"", key);
+		LOG_WARNING("Invalid source key: \"{}\"", key);
 		return false;
 	}
 
 	if (path.empty() || path.size() > DEFAULT_PATH_CAPACITY || path.find('\0') != std::string_view::npos
 		|| (path.back() != '/' && path.size() == DEFAULT_PATH_CAPACITY)) [[unlikely]] {
 
-		LOG_WARNING_NEW("Invalid source path: \"{}\"", path);
+		LOG_WARNING("Invalid source path: \"{}\"", path);
 		return false;
 	}
 
@@ -867,13 +867,13 @@ IHandler::IHandler(const MSAPI::Application* application)
 	}
 
 	if (!entryPath.NullTerminate() || !MSAPI::IO::HasPath(entryPath.Get())) [[unlikely]] {
-		LOG_WARNING_NEW("Source path cannot be checked or does not exist: \"{}\"", path);
+		LOG_WARNING("Source path cannot be checked or does not exist: \"{}\"", path);
 		return false;
 	}
 
 	entryPath.PopBack();
 	if (!entryPath.NullTerminate() || !MSAPI::IO::HasPath(entryPath.Get())) [[unlikely]] {
-		LOG_WARNING_NEW("Source entry path cannot be checked or does not exist: \"{}\"", entryPath.Get());
+		LOG_WARNING("Source entry path cannot be checked or does not exist: \"{}\"", entryPath.Get());
 		return false;
 	}
 
@@ -883,10 +883,10 @@ IHandler::IHandler(const MSAPI::Application* application)
 		it = m_paths.emplace(key, std::move(entryPath));
 	}
 	catch (const std::exception& error) {
-		LOG_ERROR_NEW("Source registration failed, key: \"{}\", path: \"{}\", error: \"{}\"", key, path, error.what());
+		LOG_ERROR("Source registration failed, key: \"{}\", path: \"{}\", error: \"{}\"", key, path, error.what());
 		return false;
 	}
-	LOG_DEBUG_NEW("Source registered successfully, key: \"{}\", path: \"{}\"", key, it->second.Get());
+	LOG_DEBUG("Source registered successfully, key: \"{}\", path: \"{}\"", key, it->second.Get());
 
 	return true;
 }
@@ -898,7 +898,7 @@ IHandler::IHandler(const MSAPI::Application* application)
 	if (path.empty() || path.find('\0') != std::string_view::npos || !normalizedPath.Copy(path)
 		|| (path.back() != '/' && !normalizedPath.Concatenate("/"))) [[unlikely]] {
 
-		LOG_WARNING_NEW("Invalid source path for removal: \"{}\"", path);
+		LOG_WARNING("Invalid source path for removal: \"{}\"", path);
 		return false;
 	}
 
@@ -930,7 +930,7 @@ void IHandler::Collect(const std::shared_ptr<Connection::Data>& connectionData, 
 		return;
 	}
 
-	LOG_PROTOCOL("Application is not running. " + data.ToString());
+	LOG_PROTOCOL("Application is not running. {}", data.ToString());
 }
 
 /*---------------------------------------------------------------------------------
@@ -1010,7 +1010,8 @@ FORCE_INLINE [[nodiscard]] int32_t Redirector::OpenRedirectListener(const char* 
 {
 	const auto listener{ socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, IPPROTO_TCP) };
 	if (listener == -1) [[unlikely]] {
-		LOG_WARNING_NEW("Redirect socket creation failed. Error №{}: {}", errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_WARNING("Redirect socket creation failed. Error №{}: {}", error, std::strerror(error));
 		return -1;
 	}
 
@@ -1020,7 +1021,7 @@ FORCE_INLINE [[nodiscard]] int32_t Redirector::OpenRedirectListener(const char* 
 	address.sin_port = htons(port);
 
 	if (inet_pton(AF_INET, ip, &address.sin_addr) != 1) [[unlikely]] {
-		LOG_WARNING_NEW("Invalid IPv4 address for redirect listener: {}", ip);
+		LOG_WARNING("Invalid IPv4 address for redirect listener: {}", ip);
 		(void)close(listener);
 		return -1;
 	}
@@ -1029,8 +1030,9 @@ FORCE_INLINE [[nodiscard]] int32_t Redirector::OpenRedirectListener(const char* 
 		|| bind(listener, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == -1
 		|| listen(listener, SOMAXCONN) == -1) [[unlikely]] {
 
-		LOG_WARNING_NEW(
-			"Redirect listener setup failed, address {}:{}. Error №{}: {}", ip, port, errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_WARNING(
+			"Redirect listener setup failed, address {}:{}. Error №{}: {}", ip, port, error, std::strerror(error));
 		(void)close(listener);
 		return -1;
 	}
@@ -1044,30 +1046,29 @@ FORCE_INLINE [[nodiscard]] int32_t Redirector::OpenRedirectListener(const char* 
 	if (port == 0 || ip.empty() || ip.size() >= 16 || ip.find('\0') != std::string_view::npos
 		|| destination.size() > IHandler::DEFAULT_DESTINATION_CAPACITY) {
 
-		LOG_WARNING_NEW("Invalid redirect endpoint, address {}:{}, destination: \"{}\"", ip, port, destination);
+		LOG_WARNING("Invalid redirect endpoint, address {}:{}, destination: \"{}\"", ip, port, destination);
 		return false;
 	}
 
 	const auto delimiter{ destination.find("://") };
 	if (delimiter == std::string_view::npos) [[unlikely]] {
-		LOG_WARNING_NEW("Failed to add redirect endpoint, address {}:{}, destination: \"{}\". Missing scheme.", ip,
-			port, destination);
+		LOG_WARNING("Failed to add redirect endpoint, address {}:{}, destination: \"{}\". Missing scheme.", ip, port,
+			destination);
 		return false;
 	}
 
 	if (!ValidateLocation(destination.substr(0, delimiter), destination.substr(delimiter + 3), /*url=*/"/"))
 		[[unlikely]] {
 
-		LOG_WARNING_NEW("Failed to add redirect endpoint, address {}:{}, destination: \"{}\". Invalid location.", ip,
-			port, destination);
+		LOG_WARNING("Failed to add redirect endpoint, address {}:{}, destination: \"{}\". Invalid location.", ip, port,
+			destination);
 		return false;
 	}
 
 	{
 		if (m_isRunning.load(std::memory_order_acquire)) [[unlikely]] {
-			LOG_DEBUG_NEW(
-				"Failed to add redirect endpoint while redirector is running, address {}:{}, destination: \"{}\"", ip,
-				port, destination);
+			LOG_DEBUG("Failed to add redirect endpoint while redirector is running, address {}:{}, destination: \"{}\"",
+				ip, port, destination);
 			return false;
 		}
 
@@ -1086,7 +1087,7 @@ FORCE_INLINE [[nodiscard]] int32_t Redirector::OpenRedirectListener(const char* 
 		++m_endpointCount;
 	}
 
-	LOG_INFO_NEW("Added redirect endpoint, address {}:{}, destination: \"{}\"", ip, port, destination);
+	LOG_INFO("Added redirect endpoint, address {}:{}, destination: \"{}\"", ip, port, destination);
 
 	return true;
 }
@@ -1100,7 +1101,7 @@ FORCE_INLINE [[nodiscard]] int32_t Redirector::OpenRedirectListener(const char* 
 			|| (code != StatusCode::MovedPermanently && code != StatusCode::PermanentRedirect) || receiveTimeoutMs == 0
 			|| maxConnections == 0 || maxConnections > m_workers.size()) {
 
-			LOG_WARNING_NEW("{}", "Failed to start redirector. Invalid configuration.");
+			LOG_WARNING("{}", "Failed to start redirector. Invalid configuration.");
 			return false;
 		}
 
@@ -1108,8 +1109,8 @@ FORCE_INLINE [[nodiscard]] int32_t Redirector::OpenRedirectListener(const char* 
 		m_receiveTimeoutMs = receiveTimeoutMs;
 		m_maxConnections = maxConnections;
 
-		LOG_INFO_NEW("Starting redirector with {} endpoints, receive timeout: {} ms, max connections: {}",
-			m_endpointCount, receiveTimeoutMs, maxConnections);
+		LOG_INFO("Starting redirector with {} endpoints, receive timeout: {} ms, max connections: {}", m_endpointCount,
+			receiveTimeoutMs, maxConnections);
 
 		m_isRunning.store(true, std::memory_order_release);
 		uint64_t index{};
@@ -1129,7 +1130,7 @@ FORCE_INLINE [[nodiscard]] int32_t Redirector::OpenRedirectListener(const char* 
 			pthread_t pthread{};
 			const auto result{ pthread_create(&pthread, nullptr, AcceptPthread, &endpoint) };
 			if (result != 0) [[unlikely]] {
-				LOG_ERROR_NEW("Redirect accept pthread creation failed. Error №{}: {}", result, std::strerror(result));
+				LOG_ERROR("Redirect accept pthread creation failed. Error №{}: {}", result, std::strerror(result));
 				break;
 			}
 
@@ -1215,15 +1216,15 @@ void Redirector::AcceptLoop(Endpoint& endpoint) noexcept
 			endpoint.GetSocket(), nullptr, nullptr, SOCK_CLOEXEC /* close-on-exec atomically */) };
 
 		if (socket == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Accept failed for address: {}:{}, Error №{}: {}", endpoint.GetIp(), endpoint.GetPort(),
-				errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Accept failed for address: {}:{}, Error №{}: {}", endpoint.GetIp(), endpoint.GetPort(), error,
+				std::strerror(error));
 
 			if (!m_isRunning.load(std::memory_order_acquire)) {
 				return;
 			}
 
-			LOG_DEBUG_NEW(
-				"Retrying accept for address: {}:{} after error in 100ms", endpoint.GetIp(), endpoint.GetPort());
+			LOG_DEBUG("Retrying accept for address: {}:{} after error in 100ms", endpoint.GetIp(), endpoint.GetPort());
 			std::this_thread::sleep_for(std::chrono::milliseconds(100));
 			continue;
 		}
@@ -1233,7 +1234,8 @@ void Redirector::AcceptLoop(Endpoint& endpoint) noexcept
 		timeout.tv_sec = m_receiveTimeoutMs / 1000;
 		timeout.tv_usec = (m_receiveTimeoutMs % 1000) * 1000;
 		if (setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Redirect receive timeout setup failed. Error №{}: {}", errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Redirect receive timeout setup failed. Error №{}: {}", error, std::strerror(error));
 			(void)close(socket);
 			continue;
 		}
@@ -1278,7 +1280,7 @@ void Redirector::AcceptLoop(Endpoint& endpoint) noexcept
 
 		// Format failure logs after releasing the worker lock.
 		if (pthreadError != 0) [[unlikely]] {
-			LOG_ERROR_NEW(
+			LOG_ERROR(
 				"Redirect recv pthread creation failed. Error №{}: {}", pthreadError, std::strerror(pthreadError));
 		}
 
@@ -1308,8 +1310,9 @@ void Redirector::HandleConnection(Worker& worker) noexcept
 			}
 
 			const auto count{ recv(descriptor, buffer, size < remaining ? size : remaining, flags) };
-			if (count == -1 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-				return 0;
+			if (count == -1) {
+				const auto error{ errno };
+				return error == EAGAIN || error == EWOULDBLOCK ? 0 : count;
 			}
 
 			if (count > 0 && (flags & MSG_PEEK) == 0) {
@@ -1367,7 +1370,7 @@ void Redirector::HandleConnection(Worker& worker) noexcept
 		}
 	}
 	catch (const std::exception& error) {
-		LOG_ERROR_NEW("Redirect request handling failed, error: \"{}\"", error.what());
+		LOG_ERROR("Redirect request handling failed, error: \"{}\"", error.what());
 	}
 
 	// Close and clear together so Stop cannot use a descriptor that another pthread has already reused.
@@ -1396,7 +1399,7 @@ Free
 	const auto request{ std::format("{}\r\n\r\n", http) };
 
 	const auto size{ request.length() };
-	LOG_PROTOCOL_NEW("Send request size: {} to connection id: {}", size, connection.GetId());
+	LOG_PROTOCOL("Send request size: {} to connection id: {}", size, connection.GetId());
 
 	return connection.Send(request.c_str(), size, MSG_CONFIRM);
 }

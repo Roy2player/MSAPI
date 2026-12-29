@@ -84,7 +84,7 @@ std::shared_ptr<ConnectionRelatedData> data;
 }
 
 if (data == nullptr) [[unlikely]] {
-    LOG_WARNING_NEW("Data is not found for key: {}", key);
+    LOG_WARNING("Data is not found for key: {}", key);
     return;
 }
 

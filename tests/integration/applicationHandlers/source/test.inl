@@ -103,7 +103,7 @@ Definitions
 
 FORCE_INLINE [[nodiscard]] bool ApplicationHandlers()
 {
-	LOG_INFO("MSAPI INTEGRATION TEST: Application handlers");
+	LOG_INFO("MSAPI INTEGRATION TEST Application handlers");
 
 	// Manager
 	auto managerPtr{ MSAPI::Daemon<Manager>::Create("Manager") };
@@ -305,13 +305,13 @@ FORCE_INLINE [[nodiscard]] bool ApplicationHandlers()
 			const auto check{ [&parametersResponse, &t]<uint64_t I, typename T> [[nodiscard]] (const T& expected) {
 				auto it{ parametersResponse.find(I) };
 				if (it == parametersResponse.end()) {
-					LOG_ERROR("Parameter " + _S(I) + " is not found");
+					LOG_ERROR("Parameter {} is not found", I);
 					return false;
 				}
 
 				if constexpr (std::is_base_of_v<MSAPI::TableBase, T>) {
 					if (!std::holds_alternative<MSAPI::TableData>(it->second)) {
-						LOG_ERROR("Parameter " + _S(I) + " is not right type");
+						LOG_ERROR("Parameter {} is not right type", I);
 						return false;
 					}
 
@@ -333,7 +333,7 @@ FORCE_INLINE [[nodiscard]] bool ApplicationHandlers()
 				}
 				else {
 					if (!std::holds_alternative<T>(it->second)) {
-						LOG_ERROR("Parameter " + _S(I) + " is not right type");
+						LOG_ERROR("Parameter {} is not right type", I);
 						return false;
 					}
 					RETURN_IF_FALSE(t.Assert(std::get<T>(it->second), expected,

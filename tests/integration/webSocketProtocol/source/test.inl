@@ -100,7 +100,7 @@ Definitions
 
 FORCE_INLINE [[nodiscard]] bool WebSocketProtocol()
 {
-	LOG_INFO("MSAPI INTEGRATION TEST: Web socket protocol");
+	LOG_INFO("MSAPI INTEGRATION TEST Web socket protocol");
 
 	static_assert(std::is_same_v<std::underlying_type_t<MSAPI::Protocol::WebSocket::Data::Opcode>, int8_t>);
 	static_assert(static_cast<int8_t>(MSAPI::Protocol::WebSocket::Data::Opcode::Continuation) == 0x0);
@@ -312,7 +312,7 @@ FORCE_INLINE [[nodiscard]] bool WebSocketProtocol()
 
 	const auto testMergePayload{ [&checkMessage, &t, payloadSpan](const std::span<const uint8_t> payloadTo,
 									 const std::span<const uint8_t> payloadFrom, const bool isMasked) -> bool {
-		LOG_INFO_NEW(
+		LOG_INFO(
 			"Testing merging message with {} payload size in message with {}", payloadFrom.size(), payloadTo.size());
 
 		if (isMasked && !payloadTo.empty() && payloadTo.size() % sizeof(uint32_t) != 0) {
@@ -581,7 +581,7 @@ FORCE_INLINE [[nodiscard]] bool WebSocketProtocol()
 	// 1.13. Try to create close message with payload greater than 123 bytes
 	for (const auto testData : std::array<TestData, 8>{ { { 124, false }, { 125, true }, { 126, false }, { 128, true },
 			 { 65535, false }, { 65536, true }, { 65537, false }, { 131070, true } } }) {
-		LOG_INFO_NEW("Testing creation of close message with payload size {}", testData.payloadSize);
+		LOG_INFO("Testing creation of close message with payload size {}", testData.payloadSize);
 		auto message{ MSAPI::Protocol::WebSocket::Data::CreateClose(
 			static_cast<MSAPI::Protocol::WebSocket::Data::CloseStatusCode>(closeCodeInBuffer),
 			payloadSpan.subspan(0, testData.payloadSize), testData.mask) };
@@ -716,7 +716,7 @@ FORCE_INLINE [[nodiscard]] bool WebSocketProtocol()
 			};
 
 			// 2.1. Try to establish WebSocket handshake with unsupported protocol version
-			LOG_INFO_NEW(
+			LOG_INFO(
 				"Try to establish WebSocket handshake with unsupported protocol version for client {}", clientPortStr);
 			RETURN_IF_FALSE(MSAPI::Protocol::HTTP::SendRequest(CTSCD->GetConnection(), wsHandshakeRequestPureInvalid));
 			RETURN_IF_FALSE(t.Wait(
@@ -794,7 +794,7 @@ FORCE_INLINE [[nodiscard]] bool WebSocketProtocol()
 			};
 
 			// 2.2. Establish WebSocket handshake
-			LOG_INFO_NEW("Establish WebSocket handshake for client {}", clientPortStr);
+			LOG_INFO("Establish WebSocket handshake for client {}", clientPortStr);
 			RETURN_IF_FALSE(MSAPI::Protocol::HTTP::SendRequest(CTSCD->GetConnection(), wsHandshakeRequestPure));
 			++expectedServerHttpDataSize;
 			RETURN_IF_FALSE(t.Wait(
@@ -1038,25 +1038,25 @@ FORCE_INLINE [[nodiscard]] bool WebSocketProtocol()
 		} };
 
 		// 2.3. Send empty text message
-		LOG_INFO_NEW("Testing empty text message from client {}", clientPortStr);
+		LOG_INFO("Testing empty text message from client {}", clientPortStr);
 		RETURN_IF_FALSE(
 			doSendAndCheckWithoutPayload.template operator()<MSAPI::Protocol::WebSocket::Data::Opcode::Text>(
 				true, true, true, true, isMasked));
 
 		// 2.4. Send empty binary message
-		LOG_INFO_NEW("Testing empty binary message from client {}", clientPortStr);
+		LOG_INFO("Testing empty binary message from client {}", clientPortStr);
 		RETURN_IF_FALSE(
 			doSendAndCheckWithoutPayload.template operator()<MSAPI::Protocol::WebSocket::Data::Opcode::Binary>(
 				true, false, true, true, isMasked));
 
 		// 2.5. Send empty ping message
-		LOG_INFO_NEW("Testing empty ping message from client {}", clientPortStr);
+		LOG_INFO("Testing empty ping message from client {}", clientPortStr);
 		RETURN_IF_FALSE(
 			doSendAndCheckWithoutPayload.template operator()<MSAPI::Protocol::WebSocket::Data::Opcode::Ping>(
 				true, true, false, true, isMasked));
 
 		// 2.6. Send empty pong message
-		LOG_INFO_NEW("Testing empty pong message from client {}", clientPortStr);
+		LOG_INFO("Testing empty pong message from client {}", clientPortStr);
 		RETURN_IF_FALSE(
 			doSendAndCheckWithoutPayload.template operator()<MSAPI::Protocol::WebSocket::Data::Opcode::Pong>(
 				true, true, true, false, isMasked));
@@ -1129,7 +1129,7 @@ FORCE_INLINE [[nodiscard]] bool WebSocketProtocol()
 		// 2.11. Send large text message
 		// 2.12. Send large binary message
 		for (const auto payloadSize : std::array<size_t, 6>{ 1, 125, 126, 65535, 65536, 131070 }) {
-			LOG_INFO_NEW("Testing payload size {}, client {}", payloadSize, clientPortStr);
+			LOG_INFO("Testing payload size {}, client {}", payloadSize, clientPortStr);
 			RETURN_IF_FALSE(
 				doSendAndCheckWithPayload.template operator()<MSAPI::Protocol::WebSocket::Data::Opcode::Text>(
 					true, true, false, false, isMasked, payloadSpan.subspan(0, payloadSize)));
@@ -1142,7 +1142,7 @@ FORCE_INLINE [[nodiscard]] bool WebSocketProtocol()
 		// 2.13. Send ping message with small payload
 		// 2.14. Send pong message with small payload
 		for (const auto payloadSize : std::array<size_t, 2>{ 1, 125 }) {
-			LOG_INFO_NEW("Testing control message with payload size {}, client {}", payloadSize, clientPortStr);
+			LOG_INFO("Testing control message with payload size {}, client {}", payloadSize, clientPortStr);
 			RETURN_IF_FALSE(
 				doSendAndCheckWithPayload.template operator()<MSAPI::Protocol::WebSocket::Data::Opcode::Ping>(
 					true, true, true, false, isMasked, payloadSpan.subspan(0, payloadSize)));
@@ -1155,8 +1155,7 @@ FORCE_INLINE [[nodiscard]] bool WebSocketProtocol()
 		// 2.15. Try to create ping message with payload greater than 125 bytes
 		// 2.16. Try to create pong message with payload greater than 125 bytes
 		for (const auto payloadSize : std::array<size_t, 4>{ 126, 65535, 65536, 131070 }) {
-			LOG_INFO_NEW(
-				"Testing creation of control message with payload size {}, client {}", payloadSize, clientPortStr);
+			LOG_INFO("Testing creation of control message with payload size {}, client {}", payloadSize, clientPortStr);
 			MSAPI::Protocol::WebSocket::Data pingMessage{ payloadSpan.subspan(0, payloadSize),
 				MSAPI::Protocol::WebSocket::Data::Opcode::Ping,
 				isMasked ? MSAPI::Protocol::WebSocket::Data::GenerateMaskingKey() : 0, /*isFinal=*/true, /*rsv1=*/false,
@@ -1173,15 +1172,14 @@ FORCE_INLINE [[nodiscard]] bool WebSocketProtocol()
 		}
 
 		// 2.17. Send empty close message
-		LOG_INFO_NEW("Testing empty close message from client {}", clientPortStr);
+		LOG_INFO("Testing empty close message from client {}", clientPortStr);
 		RETURN_IF_FALSE(
 			doSendAndCheckWithoutPayload.template operator()<MSAPI::Protocol::WebSocket::Data::Opcode::Close>(
 				true, false, false, false, isMasked));
 
 		// 2.18. Send close message with small payload
 		for (const auto payloadSize : std::array<size_t, 2>{ 2, 125 }) {
-			LOG_INFO_NEW(
-				"Testing creation of close message with payload size {}, client {}", payloadSize, clientPortStr);
+			LOG_INFO("Testing creation of close message with payload size {}, client {}", payloadSize, clientPortStr);
 			RETURN_IF_FALSE(
 				doSendAndCheckWithPayload.template operator()<MSAPI::Protocol::WebSocket::Data::Opcode::Close>(
 					true, false, false, false, isMasked, payloadSpan.subspan(0, payloadSize)));
@@ -1278,7 +1276,7 @@ FORCE_INLINE [[nodiscard]] bool WebSocketProtocol()
 						std::format("Test payload size {} is greater than generated payload size {}, client {}",
 							payloadSize, payloadSpan.size(), clientPortStr)));
 				}
-				LOG_INFO_NEW("Testing fragmented message by SplitGenerator with payload size {} and step {}, client {}",
+				LOG_INFO("Testing fragmented message by SplitGenerator with payload size {} and step {}, client {}",
 					payloadSize, step, clientPortStr);
 				MSAPI::Protocol::WebSocket::Data::SplitGenerator generator{ data, payloadSpan.subspan(0, payloadSize),
 					step, isMasked };
@@ -1412,7 +1410,7 @@ FORCE_INLINE [[nodiscard]] bool WebSocketProtocol()
 				return 0;
 			} };
 
-			LOG_INFO_NEW("Testing overwriting fragmented message with new initial message, client {}", clientPortStr);
+			LOG_INFO("Testing overwriting fragmented message with new initial message, client {}", clientPortStr);
 			MSAPI::Protocol::WebSocket::Data initialMessage{ payloadSpan.subspan(0, 100),
 				MSAPI::Protocol::WebSocket::Data::Opcode::Text, getMaskingKeyIfNeeded(), false, /*rsv1=*/false,
 				/*rsv2=*/false, /*rsv3=*/false };
@@ -1541,8 +1539,8 @@ FORCE_INLINE [[nodiscard]] bool WebSocketProtocol()
 		// 3.2.2. Send continuation message without initial message
 		// 3.2.3. Send fragmented message with total payload size greater than fragmented data limit
 		{
-			LOG_INFO_NEW("Testing fragmented message purging with initial payload size greater than fragmented data "
-						 "limit, client {}",
+			LOG_INFO("Testing fragmented message purging with initial payload size greater than fragmented data "
+					 "limit, client {}",
 				clientPortStr);
 			{
 				const MSAPI::Protocol::WebSocket::Data data{

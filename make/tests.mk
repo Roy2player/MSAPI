@@ -17,6 +17,8 @@ UNIT_TESTS := \
     tests/unit/persistence/build/UnitTestPersistence \
     tests/unit/test/build/UnitTestTest \
     tests/unit/lock/build/UnitTestLock \
+    tests/unit/log/build/UnitTestLog \
+    tests/unit/signalHandler/build/UnitTestSignalHandler \
     tests/unit/server/build/UnitTestServer \
     tests/unit/connection/build/UnitTestConnection \
     tests/unit/http/build/UnitTestHttp \
@@ -37,7 +39,7 @@ unit: $(UNIT_TESTS)
 integration: $(INTEGRATION_TESTS)
 
 .PHONY: check run-tests
-check: $(MANAGER) $(TESTS)
+check: library $(MANAGER) $(TESTS)
 run-tests: $(TESTS)
 
 # Derive test-<suite> from tests/<category>/<suite>/build/<executable>.

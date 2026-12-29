@@ -242,19 +242,19 @@ FORCE_INLINE Files::Files()
 	m_path.resize(512);
 	MSAPI::Helper::GetExecutableDir(m_path);
 	if (m_path.empty()) [[unlikely]] {
-		LOG_ERROR_NEW("{}", "Cannot get executable path");
+		LOG_ERROR("{}", "Cannot get executable path");
 		return;
 	}
 
 	m_path += "testData";
 	if (MSAPI::IO::HasPath(std::string_view{ m_path })) {
-		LOG_ERROR_NEW("Test directory already exists, path: \"{}\", clean it before next test execution", m_path);
+		LOG_ERROR("Test directory already exists, path: \"{}\", clean it before next test execution", m_path);
 		return;
 	}
 
 	m_created = MSAPI::IO::CreateDir</*Mode=*/0755, /*Buffer=*/512>(std::string_view{ m_path });
 	if (!m_created) {
-		LOG_ERROR_NEW("Cannot create test directory, path: \"{}\"", m_path);
+		LOG_ERROR("Cannot create test directory, path: \"{}\"", m_path);
 		return;
 	}
 
@@ -267,14 +267,14 @@ FORCE_INLINE Files::Files()
 		&& MSAPI::IO::SaveStr<MSAPI::IO::OVERWRITE, /*Mode=*/0644>(
 			"fallback", std::string_view{ m_path + "/second/fallback.txt" });
 	if (!m_isValid) {
-		LOG_ERROR_NEW("Cannot create HTTP test fixtures, path: \"{}\"", m_path);
+		LOG_ERROR("Cannot create HTTP test fixtures, path: \"{}\"", m_path);
 	}
 }
 
 FORCE_INLINE Files::~Files() noexcept
 {
 	if (m_created && !MSAPI::IO::Remove</*Buffer=*/512>(m_path)) {
-		LOG_ERROR_NEW("Cannot remove test directory, path: \"{}\", clean it before next test execution", m_path);
+		LOG_ERROR("Cannot remove test directory, path: \"{}\", clean it before next test execution", m_path);
 	}
 }
 

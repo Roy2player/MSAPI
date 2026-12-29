@@ -341,7 +341,7 @@ public:
 		std::vector<size_t> ids(sizeof...(Ts));
 		std::iota(ids.begin(), ids.end(), 0);
 		AddColumns<Ts...>(std::move(ids));
-		LOG_DEBUG("Created with range ids " + ToString());
+		LOG_DEBUG("Created with range ids {}", ToString());
 	}
 
 	/**************************
@@ -354,8 +354,8 @@ public:
 	Table(const std::initializer_list<size_t> ids)
 	{
 		if (sizeof...(Ts) != ids.size()) {
-			LOG_ERROR("Process of creating table is interrupted. Unexpected size of IDs. Expected: " + _S(sizeof...(Ts))
-				+ ", actual: " + _S(ids.size()));
+			LOG_ERROR("Process of creating table is interrupted. Unexpected size of IDs. Expected: {}, actual: {}",
+				sizeof...(Ts), ids.size());
 			return;
 		}
 		if (std::set<size_t> uniqueIds(ids.begin(), ids.end()); uniqueIds.size() != ids.size()) {
@@ -364,12 +364,12 @@ public:
 			while (++begin != ids.end()) {
 				idsStr += ", " + _S(*begin);
 			}
-			LOG_ERROR("Process of creating table is interrupted. Column IDs are not unique: " + idsStr);
+			LOG_ERROR("Process of creating table is interrupted. Column IDs are not unique: {}", idsStr);
 			return;
 		}
 
 		AddColumns<Ts...>(ids);
-		LOG_DEBUG("Created " + ToString());
+		LOG_DEBUG("Created {}", ToString());
 	}
 
 	/**************************
@@ -382,8 +382,8 @@ public:
 	Table(std::vector<size_t>&& ids)
 	{
 		if (sizeof...(Ts) != ids.size()) {
-			LOG_ERROR("Process of creating table is interrupted. Unexpected size of IDs. Expected: " + _S(sizeof...(Ts))
-				+ ", actual: " + _S(ids.size()));
+			LOG_ERROR("Process of creating table is interrupted. Unexpected size of IDs. Expected: {}, actual: {}",
+				sizeof...(Ts), ids.size());
 			return;
 		}
 		if (std::set<size_t> uniqueIds(ids.begin(), ids.end()); uniqueIds.size() != ids.size()) {
@@ -392,12 +392,12 @@ public:
 			while (++begin != ids.end()) {
 				idsStr += ", " + _S(*begin);
 			}
-			LOG_ERROR("Process of creating table is interrupted. Column IDs are not unique: " + idsStr);
+			LOG_ERROR("Process of creating table is interrupted. Column IDs are not unique: {}", idsStr);
 			return;
 		}
 
 		AddColumns<Ts...>(std::move(ids));
-		LOG_DEBUG("Created " + ToString());
+		LOG_DEBUG("Created {}", ToString());
 	}
 
 	FORCE_INLINE Table(const Table&) = default;
@@ -460,8 +460,9 @@ public:
 									return;
 								}
 
-								LOG_ERROR("Process of adding a row is encountered an error. Cell [" + _S(index) + ", "
-									+ _S(m_rows) + "] has incorrect type");
+								LOG_ERROR(
+									"Process of adding a row is encountered an error. Cell [{}, {}] has incorrect type",
+									index, m_rows);
 							},
 							std::move(value));
 					},
@@ -473,8 +474,8 @@ public:
 			return;
 		}
 
-		LOG_ERROR("Process of adding a row is interrupted. Unexpected size of data. Expected: " + _S(m_columns.size())
-			+ ", actual: " + _S(data.size()));
+		LOG_ERROR("Process of adding a row is interrupted. Unexpected size of data. Expected: {}, actual: {}",
+			m_columns.size(), data.size());
 	}
 
 	/**************************
@@ -499,8 +500,8 @@ public:
 					if constexpr (std::is_same_v<T, S>) {
 						const auto it{ map.find(row) };
 						if (it == map.end()) {
-							LOG_ERROR("Process of updating cell is interrupted. Cell [" + _S(column) + ", " + _S(row)
-								+ " (wrong)] does not exist");
+							LOG_ERROR("Process of updating cell is interrupted. Cell [{}, {} (wrong)] does not exist",
+								column, row);
 							return;
 						}
 
@@ -532,15 +533,14 @@ public:
 						return;
 					}
 
-					LOG_ERROR(
-						"Update for cell [" + _S(column) + ", " + _S(row) + "] has incorrect type, update is skipped");
+					LOG_ERROR("Update for cell [{}, {}] has incorrect type, update is skipped", column, row);
 				},
 				m_data[column]);
 
 			return;
 		}
 
-		LOG_ERROR("Process of updating cell is interrupted. Unexpected column index: " + _S(column));
+		LOG_ERROR("Process of updating cell is interrupted. Unexpected column index: {}", column);
 	}
 
 	/**************************
@@ -579,7 +579,7 @@ public:
 					*reinterpret_cast<const remove_optional_t<T>*>(&reinterpret_cast<const char*>(buffer)[offset]));   \
 				return;                                                                                                \
 			}                                                                                                          \
-			LOG_ERROR_NEW("Merging a cell in [{}, {}] encounters an error, column does not contain {} type", index,    \
+			LOG_ERROR("Merging a cell in [{}, {}] encounters an error, column does not contain {} type", index,        \
 				m_rows, StandardType::EnumToString(type));                                                             \
 		},                                                                                                             \
 		m_data[index]);                                                                                                \
@@ -628,8 +628,8 @@ public:
 					map.emplace(m_rows, _type{});                                                                      \
 					return;                                                                                            \
 				}                                                                                                      \
-				LOG_ERROR_NEW("Merging a cell in [{}, {}] encounters an error, column does not contain {} type",       \
-					index, m_rows, StandardType::EnumToString(type));                                                  \
+				LOG_ERROR("Merging a cell in [{}, {}] encounters an error, column does not contain {} type", index,    \
+					m_rows, StandardType::EnumToString(type));                                                         \
 			},                                                                                                         \
 			m_data[index]);                                                                                            \
 		offset += sizeof(bool);                                                                                        \
@@ -688,8 +688,9 @@ public:
 									map.emplace(m_rows, std::string{});
 									return;
 								}
-								LOG_ERROR("Merge of cell in [" + _S(index) + ", " + _S(m_rows)
-									+ "] is encountered an error, column does not contain String type");
+								LOG_ERROR("Merge of cell in [{}, {}] is encountered an error, column does not contain "
+										  "String type",
+									index, m_rows);
 							},
 							m_data[index]);
 						break;
@@ -702,8 +703,9 @@ public:
 									m_rows, std::string{ &reinterpret_cast<const char*>(buffer)[offset], size });
 								return;
 							}
-							LOG_ERROR("Merge of cell in [" + _S(index) + ", " + _S(m_rows)
-								+ "] is encountered an error, column does not contain String type");
+							LOG_ERROR("Merge of cell in [{}, {}] is encountered an error, column does not contain "
+									  "String type",
+								index, m_rows);
 						},
 						m_data[index]);
 					offset += size;
@@ -719,7 +721,7 @@ public:
 
 					break;
 				default:
-					LOG_ERROR_NEW("Unexpected column type for table: {}", StandardType::EnumToString(type));
+					LOG_ERROR("Unexpected column type for table: {}", StandardType::EnumToString(type));
 					return;
 				}
 				++index;
@@ -778,7 +780,7 @@ public:
 						const auto it{ map.find(row) };
 						if (it == map.end()) {
 							result += "Error: Cell does not exist, nothing to print";
-							LOG_ERROR_NEW("Cell [{}, {}] {} {} does not exist", column, row, id,
+							LOG_ERROR("Cell [{}, {}] {} {} does not exist", column, row, id,
 								StandardType::EnumToString(type));
 							return;
 						}
@@ -867,7 +869,7 @@ public:
 						const auto it{ map.find(row) };
 						if (it == map.end()) {
 							data += "\"Error: Cell does not exist, nothing to print\"";
-							LOG_ERROR_NEW("Cell [{}, {}] {} {} does not exist", column, row, id,
+							LOG_ERROR("Cell [{}, {}] {} {} does not exist", column, row, id,
 								StandardType::EnumToString(type));
 							return;
 						}
@@ -1015,7 +1017,8 @@ public:
 
 		void* buffer{ malloc(m_bufferSize) };
 		if (buffer == nullptr) [[unlikely]] {
-			LOG_ERROR_NEW("Cannot allocate memory for encoding table. Error №{}: {}", errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Cannot allocate memory for encoding table. Error №{}: {}", error, std::strerror(error));
 			return nullptr;
 		}
 
@@ -1038,8 +1041,8 @@ public:
 					[column, row, &buffer, &offset](const auto& map) {
 						const auto it{ map.find(row) };
 						if (it == map.end()) {
-							LOG_ERROR("Process of encoding table is interrupted. Cell [" + _S(column) + ", " + _S(row)
-								+ " (wrong)] does not exist");
+							LOG_ERROR("Process of encoding table is interrupted. Cell [{}, {} (wrong)] does not exist",
+								column, row);
 							return;
 						}
 
@@ -1086,8 +1089,8 @@ public:
 
 		if (offset != m_bufferSize) [[unlikely]] {
 			LOG_ERROR("Process of encoding table encountered an error. Buffer size is not equal to calculated size. "
-					  "Precalculated buffer size: "
-				+ _S(m_bufferSize) + ", actual buffer size: " + _S(offset));
+					  "Precalculated buffer size: {}, actual buffer size: {}",
+				m_bufferSize, offset);
 
 			memset(buffer, 0, m_bufferSize);
 			memcpy(buffer, &m_bufferSize, sizeof(size_t));
@@ -1141,8 +1144,7 @@ public:
 	void SetColumnMetadata(uint64_t columnIndex, const std::string metadata)
 	{
 		if (m_columns.size() <= columnIndex) {
-			LOG_ERROR("Index of column (" + _S(columnIndex) + ") to set metadata is out of boundaries ("
-				+ _S(m_columns.size()) + ")");
+			LOG_ERROR("Index of column ({}) to set metadata is out of boundaries ({})", columnIndex, m_columns.size());
 			return;
 		}
 

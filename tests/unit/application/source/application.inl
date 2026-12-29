@@ -44,6 +44,8 @@ FORCE_INLINE [[nodiscard]] bool Application()
 	MSAPI::Test::Test t;
 
 	MSAPI::Application app;
+	static_assert(noexcept(app.HandlePauseRequest()));
+	RETURN_IF_FALSE(t.Assert(Log::logger.GetLevel(), Log::Level::Info, "Manager parameters set the logging level"));
 
 	RETURN_IF_FALSE(t.Assert(app.GetName().empty(), true, "application name is empty"));
 	RETURN_IF_FALSE(t.Assert(app.GetState(), MSAPI::Application::State::Paused, "application state is Paused"));

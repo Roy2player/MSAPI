@@ -27,6 +27,7 @@
 #include "../../../library/source/protocol/webSocketEvents.inl"
 #include "../../../library/source/server/authorization.inl"
 #include "../../../library/source/server/server.inl"
+#include <csignal>
 
 /**************************
  * @brief Manager app provides functionality to create, modify, delete, run, pause and monitor any another app based on
@@ -200,10 +201,12 @@ private:
 	};
 
 private:
+	const sigset_t m_childSignalMask;
 	std::map<size_t, std::shared_ptr<InstalledAppData>> m_hashToInstalledAppData;
 	mutable MSAPI::Lock::AtomicRW m_hashToInstalledAppDataLock;
 	std::map<uint16_t, std::shared_ptr<CreatedAppData>> m_portToCreatedApp;
 	mutable MSAPI::Lock::AtomicRW m_portToCreatedAppLock;
+	mutable MSAPI::Lock::Atomic m_createdAppsStreamLock;
 	std::map<uint64_t, std::shared_ptr<std::vector<MSAPI::StandardType::Type>>> m_tableIdToColumns;
 	mutable MSAPI::Lock::AtomicRW m_tableIdToColumnsLock;
 	MSAPI::Authorization::Base::Module<> m_authorizationModule;
@@ -217,9 +220,11 @@ private:
 
 public:
 	/**************************
-	 * @brief Construct a new Manager object, check access to /bin/bash.
+	 * @brief Constructs the manager and checks access to /bin/bash.
+	 *
+	 * @param childSignalMask Signal mask inherited by launched applications before they set up their own handlers.
 	 */
-	Manager();
+	explicit Manager(const sigset_t& childSignalMask);
 
 	Manager(const Manager&) = delete;
 	Manager(Manager&&) = delete;
@@ -230,7 +235,7 @@ public:
 	void HandleBuffer(MSAPI::RecvBuffer& recvBuffer) final;
 	// MSAPI::Application
 	void HandleRunRequest() final;
-	void HandlePauseRequest() final;
+	void HandlePauseRequest() noexcept final;
 	void HandleParameters(const std::shared_ptr<MSAPI::Connection::Data>& connectionData,
 		const std::map<uint64_t, std::variant<standardTypes>>& parameters) final;
 	void HandleHello(const std::shared_ptr<MSAPI::Connection::Data>& connectionData) final;
@@ -246,14 +251,20 @@ public:
 	void HandleHttp(
 		const std::shared_ptr<MSAPI::Connection::Data>& connectionData, const MSAPI::Protocol::HTTP::Data& data) final;
 	// MSAPI::Protocol::WebSocket::IHandler
+	/**************************
+	 * @locking For createdApps subscriptions, holds m_createdAppsStreamLock through registration and the initial
+	 * snapshot. FillCreatedApps takes m_portToCreatedAppLock for reading under that lock.
+	 */
 	void HandleWebSocket(
 		const std::shared_ptr<MSAPI::Connection::Data>& connectionData, MSAPI::Protocol::WebSocket::Data&& data) final;
 
 	/**************************
-	 * @brief Read the execution status of vforked apps to prevent zombie processes and answer related requests in
-	 * pending state. Should be setted as handler for SIGCHLD.
+	 * @brief Reaps all exited children after the signal thread receives SIGCHLD.
+	 *
+	 * @locking Holds m_createdAppsStreamLock through the deletion notification. Takes m_portToCreatedAppLock
+	 * for writing only while removing the child.
 	 */
-	void CheckVforkedApps();
+	void CheckChildProcesses();
 
 private:
 	FORCE_INLINE [[nodiscard]] MSAPI::Protocol::WebSocket::Events::HandleResult FillInstalledApps(
@@ -466,6 +477,7 @@ private:
 			return MSAPI::Protocol::WebSocket::Events::HandleResult::Fail;
 		}
 
+		// Read/Write lock inside.
 		const auto port{ CreateApp(*appType, *parameters, out) };
 		if (port == 0) {
 			return MSAPI::Protocol::WebSocket::Events::HandleResult::Fail;
@@ -631,13 +643,13 @@ private:
 
 			const auto* metadataItem{ mutableParameters->GetValueType<MSAPI::Json>(keyStr) };
 			if (metadataItem == nullptr) {
-				LOG_DEBUG_NEW("Metadata item for {} is not found or it is const, app with port: {}", keyStr, *port);
+				LOG_DEBUG("Metadata item for {} is not found or it is const, app with port: {}", keyStr, *port);
 				continue;
 			}
 
 			const auto* parameterType{ metadataItem->GetValueType<std::string>("type") };
 			if (parameterType == nullptr) {
-				LOG_ERROR_NEW("Metadata item for {} has incorrect type, app with port: {}", keyStr, *port);
+				LOG_ERROR("Metadata item for {} has incorrect type, app with port: {}", keyStr, *port);
 				continue;
 			}
 
@@ -650,7 +662,7 @@ private:
 	}
 
 #define TMP_MANAGER_CONTINUE_WITH_ERROR                                                                                \
-	LOG_ERROR_NEW("Update for parameter {} is not a valid type, parameter type: {}, app with port: {}", keyStr,        \
+	LOG_ERROR("Update for parameter {} is not a valid type, parameter type: {}, app with port: {}", keyStr,            \
 		*parameterType, *port);                                                                                        \
 	continue;
 
@@ -720,7 +732,7 @@ private:
 						const MSAPI::Lock::AtomicRW::Guard<MSAPI::Lock::READ> _{ m_tableIdToColumnsLock };
 						const auto it{ m_tableIdToColumns.find(key) };
 						if (it == m_tableIdToColumns.end()) [[unlikely]] {
-							LOG_ERROR_NEW("Columns for table with id: {} are not found, app with port: {}", key, *port);
+							LOG_ERROR("Columns for table with id: {} are not found, app with port: {}", key, *port);
 							continue;
 						}
 
@@ -829,7 +841,7 @@ private:
 				TMP_MANAGER_TRY_SET_DATA_PARAMETER_OPTIONAL(uint64_t, uint64_t);
 				TMP_MANAGER_CONTINUE_WITH_ERROR;
 			}
-			LOG_ERROR_NEW(
+			LOG_ERROR(
 				"Broken metadata, unknown or unsupported type of parameter \"{}\" in metadata for app with port: {}",
 				*parameterType, *port);
 		}
@@ -920,6 +932,10 @@ private:
 	 * @param hash Type hash.
 	 * @param parameters Application parameters in Json.
 	 * @param error Error message.
+	 *
+	 * @locking Takes m_hashToInstalledAppDataLock for reading and releases it before launch.
+	 * Holds m_createdAppsStreamLock from launch through the creation notification, taking m_portToCreatedAppLock
+	 * for writing during launch and registration.
 	 *
 	 * @return Application port or 0 if failed.
 	 */

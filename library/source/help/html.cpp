@@ -89,8 +89,8 @@ HTML::HTML(const std::string_view buffer)
 		++m_size;
 
 		if (m_size > buffer.size()) {
-			LOG_WARNING("Extra insert for HTML parser. Buffer size is " + _S(buffer.size()) + ", but current size is "
-				+ _S(m_size));
+			LOG_WARNING(
+				"Extra insert for HTML parser. Buffer size is {}, but current size is {}", buffer.size(), m_size);
 			continue;
 		}
 
@@ -247,7 +247,7 @@ std::string_view HTML::EnumToString(const HTML::Valid value)
 	case HTML::Valid::Max:
 		return "Max";
 	default:
-		LOG_ERROR("Unknown HTML tag valid enum: " + _S(U(value)));
+		LOG_ERROR("Unknown HTML tag valid enum: {}", U(value));
 		return "Unknown";
 	}
 }
@@ -334,7 +334,7 @@ std::string_view HTML::EnumToString(const HTML::Type value)
 	case HTML::Type::Max:
 		return "Max";
 	default:
-		LOG_ERROR("Unknown HTML tag type enum: " + _S(U(value)));
+		LOG_ERROR("Unknown HTML tag type enum: {}", U(value));
 		return "Unknown";
 	}
 }

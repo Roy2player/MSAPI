@@ -226,7 +226,7 @@ testRunner.Test('Use the timestamp date for daylight-saving expectations', () =>
 			TestRunner.currentUTC = offset;
 			for (const { month, day, hour, expected } of cases) {
 				testRunner.Assert(TestRunner.GetHourWithUtcShift(2025, month, day, hour), expected,
-					`UTC date 2025-${month}-${day} at ${hour}:00 with current offset ${offset}`);
+					`2025-${month}-${day} at ${hour}:00 UTC+0 with current offset ${offset}`);
 			}
 		}
 	}

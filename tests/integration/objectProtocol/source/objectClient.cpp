@@ -33,7 +33,7 @@ void ObjectClient::HandleBuffer(MSAPI::RecvBuffer& recvBuffer)
 	}
 
 	m_unhandledActions.IncrementActionsNumber();
-	LOG_ERROR_NEW("Unknown protocol: {}", header.ToString());
+	LOG_ERROR("Unknown protocol: {}", header.ToString());
 }
 
 void ObjectClient::Clear()
@@ -80,19 +80,19 @@ void ObjectClient::HandleObject([[maybe_unused]] const uint64_t streamId, const 
 
 void ObjectClient::HandleStreamOpened(const uint64_t streamId) noexcept
 {
-	LOG_DEBUG("Stream open, id: " + _S(streamId));
+	LOG_DEBUG("Stream open, id: {}", streamId);
 	MSAPI::ActionsCounter::IncrementActionsNumber();
 }
 
 void ObjectClient::HandleStreamSnapshotDone(const uint64_t streamId) noexcept
 {
-	LOG_DEBUG("Stream done, id: " + _S(streamId));
+	LOG_DEBUG("Stream done, id: {}", streamId);
 	MSAPI::ActionsCounter::IncrementActionsNumber();
 }
 
 void ObjectClient::HandleStreamFailed(const uint64_t streamId, const MSAPI::Protocol::Object::Issue issue) noexcept
 {
-	LOG_DEBUG("Stream failed, id: " + _S(streamId) + ", reason: " + MSAPI::Protocol::Object::EnumToString(issue));
+	LOG_DEBUG("Stream failed, id: {}, reason: {}", streamId, MSAPI::Protocol::Object::EnumToString(issue));
 	m_lastFailedIssue = issue;
 	MSAPI::ActionsCounter::IncrementActionsNumber();
 }

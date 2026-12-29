@@ -21,7 +21,7 @@
 #ifndef MSAPI_DIAGNOSTIC_INL
 #define MSAPI_DIAGNOSTIC_INL
 
-#include "log.h"
+#include "log.inl"
 #include <string>
 
 namespace MSAPI {
@@ -86,7 +86,7 @@ FORCE_INLINE void PrintBinaryDescriptor(const void* data, const size_t size, con
 			}
 		}
 	}
-	LOG_INFO_NEW("{}\n", str);
+	LOG_INFO("{}\n", str);
 }
 
 } // namespace Diagnostic

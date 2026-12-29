@@ -21,7 +21,8 @@
 #ifndef MSAPI_IO_INL
 #define MSAPI_IO_INL
 
-#include "log.h"
+#include "macros.inl"
+#include "meta.inl"
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
@@ -572,6 +573,16 @@ FORCE_INLINE [[nodiscard]] bool List(T<std::string>& container, PathOrDirType pa
 Definitions
 ---------------------------------------------------------------------------------*/
 
+} // namespace IO
+
+} // namespace MSAPI
+
+#include "log.inl"
+
+namespace MSAPI {
+
+namespace IO {
+
 /*---------------------------------------------------------------------------------
 FileGuard
 ---------------------------------------------------------------------------------*/
@@ -597,7 +608,8 @@ FORCE_INLINE void FileGuard::Clear()
 {
 	if (value != -1) {
 		if (close(value) == -1) [[unlikely]] {
-			LOG_ERROR_NEW("File descriptor close fail. Error №{}: {}", errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("File descriptor close fail. Error №{}: {}", error, std::strerror(error));
 		}
 		value = -1;
 	}
@@ -628,7 +640,8 @@ FORCE_INLINE void DirGuard::Clear()
 {
 	if (value != nullptr) {
 		if (closedir(value) != 0) [[unlikely]] {
-			LOG_ERROR_NEW("Failed to close directory. Error №{}: {}", errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Failed to close directory. Error №{}: {}", error, std::strerror(error));
 		}
 
 		value = nullptr;
@@ -644,11 +657,12 @@ template <typename CurrentPathType, typename NewPathType>
 FORCE_INLINE [[nodiscard]] bool Rename(const CurrentPathType currentName, const NewPathType newName)
 {
 	if (rename(CString(currentName), CString(newName)) == 0) [[likely]] {
-		LOG_DEBUG_NEW("Renaming from {} to {} is successful", currentName, newName);
+		LOG_DEBUG("Renaming from {} to {} is successful", currentName, newName);
 		return true;
 	}
 
-	LOG_ERROR_NEW("Renaming from {} to {} is failed. Error №{}: {}", currentName, newName, errno, std::strerror(errno));
+	const auto error{ errno };
+	LOG_ERROR("Renaming from {} to {} is failed. Error №{}: {}", currentName, newName, error, std::strerror(error));
 	return false;
 }
 
@@ -660,8 +674,9 @@ FORCE_INLINE [[nodiscard]] bool HasPath(const PathType path)
 		return true;
 	}
 
-	if (errno != ENOENT) [[unlikely]] {
-		LOG_ERROR_NEW("Cannot access path: {}. Error №{}: {}", path, errno, std::strerror(errno));
+	const auto error{ errno };
+	if (error != ENOENT) [[unlikely]] {
+		LOG_ERROR("Cannot access path: {}. Error №{}: {}", path, error, std::strerror(error));
 	}
 
 	return false;
@@ -692,7 +707,8 @@ FORCE_INLINE [[nodiscard]] bool SaveBinary(T&& object, const PathType pathOrFd)
 	if constexpr (StringableView<PathType>) {
 		fd = FileGuard{ pathOrFd, SuggestFlags(Append), Mode };
 		if (fd.value == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Can't open file: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Can't open file: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 			return false;
 		}
 
@@ -704,20 +720,23 @@ FORCE_INLINE [[nodiscard]] bool SaveBinary(T&& object, const PathType pathOrFd)
 		if constexpr (!Multiple) {
 			if constexpr (Append) {
 				if (lseek(file, 0, SEEK_END) == -1) [[unlikely]] {
-					LOG_ERROR_NEW(
-						"Failed to seek to end of file: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+					const auto error{ errno };
+					LOG_ERROR(
+						"Failed to seek to end of file: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 					return false;
 				}
 			}
 			else {
 				if (ftruncate(file, 0) == -1) [[unlikely]] {
-					LOG_ERROR_NEW("Failed to truncate file: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+					const auto error{ errno };
+					LOG_ERROR("Failed to truncate file: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 					return false;
 				}
 
 				if (lseek(file, 0, SEEK_SET) == -1) [[unlikely]] {
-					LOG_ERROR_NEW(
-						"Failed to seek to start of file: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+					const auto error{ errno };
+					LOG_ERROR(
+						"Failed to seek to start of file: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 					return false;
 				}
 			}
@@ -738,21 +757,22 @@ FORCE_INLINE [[nodiscard]] bool SaveBinary(T&& object, const PathType pathOrFd)
 
 	const auto result{ write(file, data, size) };
 	if (result == -1) [[unlikely]] {
-		LOG_ERROR_NEW("Write failed for file: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR("Write failed for file: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 		return false;
 	}
 
 	if (UINT64(result) != size) [[unlikely]] {
-		LOG_ERROR_NEW("Written size {} is not equal to object size {} for file: {}", result, size, pathOrFd);
+		LOG_ERROR("Written size {} is not equal to object size {} for file: {}", result, size, pathOrFd);
 		return false;
 	}
 
 	if constexpr (!Multiple) {
 		if constexpr (Append) {
-			LOG_DEBUG_NEW("Saved binary file in append mode: {}, size: {}", pathOrFd, size);
+			LOG_DEBUG("Saved binary file in append mode: {}, size: {}", pathOrFd, size);
 		}
 		else {
-			LOG_DEBUG_NEW("Saved binary file: {}, size: {}", pathOrFd, size);
+			LOG_DEBUG("Saved binary file: {}, size: {}", pathOrFd, size);
 		}
 	}
 
@@ -770,7 +790,8 @@ FORCE_INLINE [[nodiscard]] bool SaveBinaries(Iterator begin, const Sentinel end,
 	if constexpr (StringableView<PathType>) {
 		fd = FileGuard{ pathOrFd, SuggestFlags(Append), Mode };
 		if (fd.value == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Can't open file: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Can't open file: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 			return false;
 		}
 
@@ -781,20 +802,21 @@ FORCE_INLINE [[nodiscard]] bool SaveBinaries(Iterator begin, const Sentinel end,
 
 		if constexpr (Append) {
 			if (lseek(file, 0, SEEK_END) == -1) [[unlikely]] {
-				LOG_ERROR_NEW(
-					"Failed to seek to end of file: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+				const auto error{ errno };
+				LOG_ERROR("Failed to seek to end of file: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 				return false;
 			}
 		}
 		else {
 			if (ftruncate(file, 0) == -1) [[unlikely]] {
-				LOG_ERROR_NEW("Failed to truncate file: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+				const auto error{ errno };
+				LOG_ERROR("Failed to truncate file: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 				return false;
 			}
 
 			if (lseek(file, 0, SEEK_SET) == -1) [[unlikely]] {
-				LOG_ERROR_NEW(
-					"Failed to seek to start of file: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+				const auto error{ errno };
+				LOG_ERROR("Failed to seek to start of file: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 				return false;
 			}
 		}
@@ -811,12 +833,11 @@ FORCE_INLINE [[nodiscard]] bool SaveBinaries(Iterator begin, const Sentinel end,
 	}
 
 	if (savedItems != totalItems) [[unlikely]] {
-		LOG_WARNING_NEW(
-			"Saved items {} is not equal to total items {} for file: {}.", savedItems, totalItems, pathOrFd);
+		LOG_WARNING("Saved items {} is not equal to total items {} for file: {}.", savedItems, totalItems, pathOrFd);
 		return false;
 	}
 
-	LOG_DEBUG_NEW("Saved binary file {} with {} items", pathOrFd, savedItems);
+	LOG_DEBUG("Saved binary file {} with {} items", pathOrFd, savedItems);
 	return true;
 }
 
@@ -838,7 +859,8 @@ FORCE_INLINE [[nodiscard]] bool SaveBinaryOnOffset(T&& object, const PathType pa
 	if constexpr (StringableView<PathType>) {
 		fd = FileGuard{ pathOrFd, O_RDWR | O_CREAT, Mode };
 		if (fd.value == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Can't open file: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Can't open file: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 			return false;
 		}
 
@@ -849,8 +871,9 @@ FORCE_INLINE [[nodiscard]] bool SaveBinaryOnOffset(T&& object, const PathType pa
 	}
 
 	if (lseek(file, offset, SEEK_SET) == -1) [[unlikely]] {
-		LOG_ERROR_NEW(
-			"Failed to seek to offset {} of file: {}. Error №{}: {}", offset, pathOrFd, errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR(
+			"Failed to seek to offset {} of file: {}. Error №{}: {}", offset, pathOrFd, error, std::strerror(error));
 		return false;
 	}
 
@@ -929,7 +952,8 @@ FORCE_INLINE [[nodiscard]] bool SavePrimitives(
 	if constexpr (StringableView<PathType>) {
 		fd = FileGuard{ pathOrFd, SuggestFlags(Append), Mode };
 		if (fd.value == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Can't open file: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Can't open file: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 			return false;
 		}
 
@@ -943,25 +967,29 @@ FORCE_INLINE [[nodiscard]] bool SavePrimitives(
 		const auto pos{ lseek(file, 0, SEEK_END) };
 
 		if (pos == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Failed to seek to end of file: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Failed to seek to end of file: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 			return false;
 		}
 
 		if (pos > 0) {
 			if (write(file, "\n", 1) != 1) [[unlikely]] {
-				LOG_ERROR_NEW("Failed to write newline to {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+				const auto error{ errno };
+				LOG_ERROR("Failed to write newline to {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 				return false;
 			}
 		}
 	}
 	else if constexpr (std::is_same_v<PathType, int32_t>) {
 		if (ftruncate(file, 0) == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Failed to truncate file: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Failed to truncate file: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 			return false;
 		}
 
 		if (lseek(file, 0, SEEK_SET) == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Failed to seek to start of file: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Failed to seek to start of file: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 			return false;
 		}
 	}
@@ -1004,12 +1032,13 @@ FORCE_INLINE [[nodiscard]] bool SavePrimitives(
 #define TMP_MSAPI_IO_BUFFER_FLUSH                                                                                      \
 	auto result{ write(file, buffer, offset) };                                                                        \
 	if (result == -1) [[unlikely]] {                                                                                   \
-		LOG_ERROR_NEW("Write failed for file: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));              \
+		const auto error{ errno };                                                                                     \
+		LOG_ERROR("Write failed for file: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));                  \
 		return false;                                                                                                  \
 	}                                                                                                                  \
                                                                                                                        \
 	if (UINT64(result) != offset) [[unlikely]] {                                                                       \
-		LOG_ERROR_NEW("Written size {} is not equal to buffer size {} for file: {}", result, offset, pathOrFd);        \
+		LOG_ERROR("Written size {} is not equal to buffer size {} for file: {}", result, offset, pathOrFd);            \
 		return false;                                                                                                  \
 	}
 
@@ -1023,7 +1052,7 @@ FORCE_INLINE [[nodiscard]] bool SavePrimitives(
 #undef TMP_MSAPI_IO_BUFFER_FLUSH
 #undef TMP_MSAPI_IO_SAVE_PRIMITIVES
 
-	LOG_DEBUG_NEW("Saved file {} with {} items", pathOrFd, savedItems);
+	LOG_DEBUG("Saved file {} with {} items", pathOrFd, savedItems);
 	return true;
 }
 
@@ -1044,20 +1073,23 @@ FORCE_INLINE [[nodiscard]] bool SaveStr(const std::string_view str, const PathTy
 	FileGuard fd{ path, SuggestFlags(Append), Mode };
 
 	if (fd.value == -1) [[unlikely]] {
-		LOG_ERROR_NEW("Failed to open file: {}. Error №{}: {}", path, errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR("Failed to open file: {}. Error №{}: {}", path, error, std::strerror(error));
 		return false;
 	}
 
 	if constexpr (Append) {
 		const auto pos{ lseek(fd.value, 0, SEEK_END) };
 		if (pos == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Failed to seek to end of file: {}. Error №{}: {}", path, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Failed to seek to end of file: {}. Error №{}: {}", path, error, std::strerror(error));
 			return false;
 		}
 
 		if (pos > 0) {
 			if (write(fd.value, "\n", 1) != 1) [[unlikely]] {
-				LOG_ERROR_NEW("Failed to write newline to {}. Error №{}: {}", path, errno, std::strerror(errno));
+				const auto error{ errno };
+				LOG_ERROR("Failed to write newline to {}. Error №{}: {}", path, error, std::strerror(error));
 				return false;
 			}
 		}
@@ -1066,20 +1098,21 @@ FORCE_INLINE [[nodiscard]] bool SaveStr(const std::string_view str, const PathTy
 	const auto size{ str.size() };
 	const auto result{ write(fd.value, str.data(), size) };
 	if (result == -1) [[unlikely]] {
-		LOG_ERROR_NEW("Failed to write in file: {}. Error №{}: {}", path, errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR("Failed to write in file: {}. Error №{}: {}", path, error, std::strerror(error));
 		return false;
 	}
 
 	if (UINT64(result) != size) [[unlikely]] {
-		LOG_ERROR_NEW("Written size {} is not equal to string size {} for file: {}", result, size, path);
+		LOG_ERROR("Written size {} is not equal to string size {} for file: {}", result, size, path);
 		return false;
 	}
 
 	if constexpr (Append) {
-		LOG_DEBUG_NEW("Saved str file in append mode: {} with size {}", path, size);
+		LOG_DEBUG("Saved str file in append mode: {} with size {}", path, size);
 	}
 	else {
-		LOG_DEBUG_NEW("Saved str file: {} with size {}", path, size);
+		LOG_DEBUG("Saved str file: {} with size {}", path, size);
 	}
 	return true;
 }
@@ -1093,13 +1126,14 @@ FORCE_INLINE [[nodiscard]] bool ReadBinary(T* const object, const PathType pathO
 
 	if constexpr (StringableView<PathType>) {
 		if (!HasPath(pathOrFd)) [[unlikely]] {
-			LOG_ERROR_NEW("Can't find file to read data: {}", pathOrFd);
+			LOG_ERROR("Can't find file to read data: {}", pathOrFd);
 			return false;
 		}
 
 		fd = FileGuard{ pathOrFd, O_RDONLY, 0 };
 		if (fd.value == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Can't open file to read data: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Can't open file to read data: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 			return false;
 		}
 
@@ -1108,7 +1142,8 @@ FORCE_INLINE [[nodiscard]] bool ReadBinary(T* const object, const PathType pathO
 	else {
 		file = pathOrFd;
 		if (lseek(file, 0, SEEK_SET) == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Failed to seek to start of file: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Failed to seek to start of file: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 			return false;
 		}
 	}
@@ -1116,12 +1151,13 @@ FORCE_INLINE [[nodiscard]] bool ReadBinary(T* const object, const PathType pathO
 	constexpr auto size{ sizeof(T) };
 	const auto result{ read(file, object, size) };
 	if (result == -1) [[unlikely]] {
-		LOG_ERROR_NEW("Can't read data: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR("Can't read data: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 		return false;
 	}
 
 	if (UINT64(result) != size) [[unlikely]] {
-		LOG_ERROR_NEW("Read size {} is not equal to object size {} for file: {}", result, size, pathOrFd);
+		LOG_ERROR("Read size {} is not equal to object size {} for file: {}", result, size, pathOrFd);
 		return false;
 	}
 
@@ -1137,13 +1173,14 @@ FORCE_INLINE [[nodiscard]] bool ReadBinaries(T<S>& container, const PathType pat
 
 	if constexpr (StringableView<PathType>) {
 		if (!HasPath(pathOrFd)) [[unlikely]] {
-			LOG_ERROR_NEW("Can't find file to read data: {}", pathOrFd);
+			LOG_ERROR("Can't find file to read data: {}", pathOrFd);
 			return false;
 		}
 
 		fd = FileGuard{ pathOrFd, O_RDONLY, 0 };
 		if (fd.value == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Can't open file to read data: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Can't open file to read data: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 			return false;
 		}
 
@@ -1152,7 +1189,8 @@ FORCE_INLINE [[nodiscard]] bool ReadBinaries(T<S>& container, const PathType pat
 	else {
 		file = pathOrFd;
 		if (lseek(file, 0, SEEK_SET) == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Failed to seek to start of file: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Failed to seek to start of file: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 			return false;
 		}
 	}
@@ -1162,7 +1200,8 @@ FORCE_INLINE [[nodiscard]] bool ReadBinaries(T<S>& container, const PathType pat
 	while (true) {
 		const auto result{ read(file, objectPtr, sizeof(S)) };
 		if (result == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Can't read data: {}. Error №{}: {}", pathOrFd, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Can't read data: {}. Error №{}: {}", pathOrFd, error, std::strerror(error));
 			return false;
 		}
 
@@ -1171,7 +1210,7 @@ FORCE_INLINE [[nodiscard]] bool ReadBinaries(T<S>& container, const PathType pat
 		}
 
 		if (UINT64(result) != sizeof(S)) [[unlikely]] {
-			LOG_ERROR_NEW("Read size {} of object №{} is not equal to object size {} for file: {}.", result,
+			LOG_ERROR("Read size {} of object №{} is not equal to object size {} for file: {}.", result,
 				container.size(), sizeof(S), pathOrFd);
 			return false;
 		}
@@ -1187,7 +1226,7 @@ FORCE_INLINE [[nodiscard]] bool ReadBinaries(T<S>& container, const PathType pat
 		}
 	}
 
-	LOG_DEBUG_NEW("Read binary file: {} with {} items", pathOrFd, container.size());
+	LOG_DEBUG("Read binary file: {} with {} items", pathOrFd, container.size());
 	return true;
 }
 
@@ -1196,25 +1235,27 @@ template <typename PathType>
 FORCE_INLINE [[nodiscard]] bool ReadStr(std::string& str, const PathType path)
 {
 	if (!HasPath(path)) [[unlikely]] {
-		LOG_ERROR_NEW("Can't find file to read data: {}", path);
+		LOG_ERROR("Can't find file to read data: {}", path);
 		return false;
 	}
 
 	FileGuard fd{ path, O_RDONLY, 0 };
 	if (fd.value == -1) [[unlikely]] {
-		LOG_ERROR_NEW("Can't open file to read data: {}. Error №{}: {}", path, errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR("Can't open file to read data: {}. Error №{}: {}", path, error, std::strerror(error));
 		return false;
 	}
 
 	struct stat st { };
 	if (fstat(fd.value, &st) != 0) [[unlikely]] {
-		LOG_ERROR_NEW("Can't get file size for: {}. Error №{}: {}", path, errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR("Can't get file size for: {}. Error №{}: {}", path, error, std::strerror(error));
 		return false;
 	}
 
 	if (st.st_size == 0) {
 		str.clear();
-		LOG_DEBUG_NEW("Read str file: {} with size 0", path);
+		LOG_DEBUG("Read str file: {} with size 0", path);
 		return true;
 	}
 
@@ -1230,12 +1271,13 @@ FORCE_INLINE [[nodiscard]] bool ReadStr(std::string& str, const PathType path)
 		}
 
 		if (result == -1) [[unlikely]] {
-			if (errno == EINTR) {
+			const auto error{ errno };
+			if (error == EINTR) {
 				LOG_DEBUG("Read interrupted by signal EINTR, continuing");
 				continue;
 			}
 
-			LOG_ERROR_NEW("Can't read data: {}. Error №{}: {}", path, errno, std::strerror(errno));
+			LOG_ERROR("Can't read data: {}. Error №{}: {}", path, error, std::strerror(error));
 			return false;
 		}
 
@@ -1244,23 +1286,23 @@ FORCE_INLINE [[nodiscard]] bool ReadStr(std::string& str, const PathType path)
 
 	if (totalRead != size) [[unlikely]] {
 		str.resize(totalRead);
-		LOG_WARNING_NEW("Read size {} is not equal to file size {} for file: {}", totalRead, size, path);
+		LOG_WARNING("Read size {} is not equal to file size {} for file: {}", totalRead, size, path);
 		return false;
 	}
 
-	LOG_DEBUG_NEW("Read str file: {} with size {}", path, str.size());
+	LOG_DEBUG("Read str file: {} with size {}", path, str.size());
 	return true;
 }
 
 template <uint64_t Buffer> FORCE_INLINE [[nodiscard]] bool Remove(const std::string_view path)
 {
 	if (path.size() < 2) [[unlikely]] {
-		LOG_WARNING_NEW("Invalid path to be removed: {}", path);
+		LOG_WARNING("Invalid path to be removed: {}", path);
 		return false;
 	}
 
 	if (path.size() + 1 >= Buffer) [[unlikely]] {
-		LOG_WARNING_NEW("Path size {} exceeds internal buffer size {}: {}", path.size(), Buffer, path);
+		LOG_WARNING("Path size {} exceeds internal buffer size {}: {}", path.size(), Buffer, path);
 		return false;
 	}
 
@@ -1271,14 +1313,15 @@ template <uint64_t Buffer> FORCE_INLINE [[nodiscard]] bool Remove(const std::str
 	auto remove{ [&buffer](uint64_t offset, auto&& self) -> bool {
 		struct stat st { };
 		if (lstat(buffer, &st) != 0) [[unlikely]] {
-			LOG_ERROR_NEW(
-				"Can't get info for path {} to be removed. Error №{}: {}", buffer, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Can't get info for path {} to be removed. Error №{}: {}", buffer, error, std::strerror(error));
 			return false;
 		}
 
 		if (!S_ISDIR(st.st_mode)) {
 			if (unlink(buffer) != 0) [[unlikely]] {
-				LOG_ERROR_NEW("File {} is not removed. Error №{}: {}", buffer, errno, std::strerror(errno));
+				const auto error{ errno };
+				LOG_ERROR("File {} is not removed. Error №{}: {}", buffer, error, std::strerror(error));
 				return false;
 			}
 
@@ -1287,8 +1330,8 @@ template <uint64_t Buffer> FORCE_INLINE [[nodiscard]] bool Remove(const std::str
 
 		DirGuard dd{ buffer };
 		if (dd.value == nullptr) [[unlikely]] {
-			LOG_ERROR_NEW(
-				"Error opening directory {} to be removed. Error №{}: {}", buffer, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Error opening directory {} to be removed. Error №{}: {}", buffer, error, std::strerror(error));
 			return false;
 		}
 
@@ -1307,7 +1350,7 @@ template <uint64_t Buffer> FORCE_INLINE [[nodiscard]] bool Remove(const std::str
 			const auto childSize{ std::char_traits<char>::length(ent->d_name) };
 			const auto newOffset{ offset + childSize };
 			if (newOffset + 1 >= Buffer) [[unlikely]] {
-				LOG_ERROR_NEW("Path size exceeds internal buffer size {}: {}", Buffer, buffer);
+				LOG_ERROR("Path size exceeds internal buffer size {}: {}", Buffer, buffer);
 				result = false;
 				break;
 			}
@@ -1331,7 +1374,8 @@ template <uint64_t Buffer> FORCE_INLINE [[nodiscard]] bool Remove(const std::str
 		}
 
 		if (rmdir(buffer) != 0) [[unlikely]] {
-			LOG_ERROR_NEW("Directory {} is not removed. Error №{}: {}", buffer, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Directory {} is not removed. Error №{}: {}", buffer, error, std::strerror(error));
 			return false;
 		}
 
@@ -1342,7 +1386,7 @@ template <uint64_t Buffer> FORCE_INLINE [[nodiscard]] bool Remove(const std::str
 		return false;
 	}
 
-	LOG_DEBUG_NEW("Path {} is removed successfully", path);
+	LOG_DEBUG("Path {} is removed successfully", path);
 	return true;
 }
 
@@ -1352,26 +1396,30 @@ FORCE_INLINE [[nodiscard]] bool CopyFile(const SourcePathType from, const Destin
 {
 	FileGuard fdFrom{ from, O_RDONLY, 0 };
 	if (fdFrom.value == -1) [[unlikely]] {
-		LOG_ERROR_NEW("Can't open file to read data: {}. Error №{}: {}", from, errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR("Can't open file to read data: {}. Error №{}: {}", from, error, std::strerror(error));
 		return false;
 	}
 
 	FileGuard fdTo{ to, O_WRONLY | O_CREAT | O_TRUNC, 0644 };
 	if (fdTo.value == -1) [[unlikely]] {
-		LOG_ERROR_NEW("Can't open file to save data: {}. Error №{}: {}", to, errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR("Can't open file to save data: {}. Error №{}: {}", to, error, std::strerror(error));
 		return false;
 	}
 
 	struct stat st { };
 	if (fstat(fdFrom.value, &st) != 0) [[unlikely]] {
-		LOG_ERROR_NEW("Failed to get file size for {}. Error №{}: {}", from, errno, std::strerror(errno));
+		const auto error{ errno };
+		LOG_ERROR("Failed to get file size for {}. Error №{}: {}", from, error, std::strerror(error));
 		return false;
 	}
 
 	if (st.st_size == 0) {
-		LOG_DEBUG_NEW("Source file {} is empty, created empty file {}", from, to);
+		LOG_DEBUG("Source file {} is empty, created empty file {}", from, to);
 		if (write(fdTo.value, "", 0) == -1) [[unlikely]] {
-			LOG_ERROR_NEW("Failed to create empty file {}. Error №{}: {}", to, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Failed to create empty file {}. Error №{}: {}", to, error, std::strerror(error));
 			return false;
 		}
 
@@ -1379,7 +1427,7 @@ FORCE_INLINE [[nodiscard]] bool CopyFile(const SourcePathType from, const Destin
 	}
 
 	if (S_ISREG(st.st_mode) == 0) [[unlikely]] {
-		LOG_WARNING_NEW("Source file {} is not a regular file", from);
+		LOG_WARNING("Source file {} is not a regular file", from);
 		return false;
 	}
 
@@ -1392,19 +1440,20 @@ FORCE_INLINE [[nodiscard]] bool CopyFile(const SourcePathType from, const Destin
 		}
 
 		if (result == -1) [[unlikely]] {
-			if (errno == EINTR) {
+			const auto error{ errno };
+			if (error == EINTR) {
 				LOG_DEBUG("Sendfile interrupted by signal EINTR, continuing");
 				continue;
 			}
 
-			LOG_ERROR_NEW("Sendfile failed during file copy from {} to {}. "
-						  "Error №{}: {}",
-				from, to, errno, std::strerror(errno));
+			LOG_ERROR("Sendfile failed during file copy from {} to {}. "
+					  "Error №{}: {}",
+				from, to, error, std::strerror(error));
 			return false;
 		}
 	}
 
-	LOG_DEBUG_NEW("Copied file from {} to {} using sendfile, size {}", from, to, st.st_size);
+	LOG_DEBUG("Copied file from {} to {} using sendfile, size {}", from, to, st.st_size);
 	return true;
 }
 
@@ -1414,13 +1463,13 @@ FORCE_INLINE [[nodiscard]] bool CreateDir(const PathType path)
 {
 	const char* const cpath{ CString(path) };
 	if (cpath == nullptr || cpath[0] == '\0') [[unlikely]] {
-		LOG_ERROR_NEW("Dir {} is not created. Empty path is provided", path);
+		LOG_ERROR("Dir {} is not created. Empty path is provided", path);
 		return false;
 	}
 
 	const auto size{ std::char_traits<char>::length(cpath) };
 	if (size >= Buffer) [[unlikely]] {
-		LOG_ERROR_NEW("Dir {} is not created. Path is too long {} >= {}", path, size, Buffer);
+		LOG_ERROR("Dir {} is not created. Path is too long {} >= {}", path, size, Buffer);
 		return false;
 	}
 
@@ -1428,21 +1477,24 @@ FORCE_INLINE [[nodiscard]] bool CreateDir(const PathType path)
 		struct stat st { };
 		if (stat(dir, &st) == 0) {
 			if (!S_ISDIR(st.st_mode)) [[unlikely]] {
-				LOG_ERROR_NEW("Path {} exists and is not a directory", dir);
+				LOG_ERROR("Path {} exists and is not a directory", dir);
 				return false;
 			}
 
 			return true;
 		}
 
-		if (errno != ENOENT) [[unlikely]] {
-			LOG_ERROR_NEW("Dir {} is not created. Error №{}: {}", dir, errno, std::strerror(errno));
+		if (const auto error{ errno }; error != ENOENT) [[unlikely]] {
+			LOG_ERROR("Dir {} is not created. Error №{}: {}", dir, error, std::strerror(error));
 			return false;
 		}
 
-		if (mkdir(dir, Mode) != 0 && errno != EEXIST) [[unlikely]] {
-			LOG_ERROR_NEW("Dir {} is not created. Error №{}: {}", dir, errno, std::strerror(errno));
-			return false;
+		if (mkdir(dir, Mode) != 0) [[unlikely]] {
+			const auto error{ errno };
+			if (error != EEXIST) {
+				LOG_ERROR("Dir {} is not created. Error №{}: {}", dir, error, std::strerror(error));
+				return false;
+			}
 		}
 
 		return true;
@@ -1468,7 +1520,7 @@ FORCE_INLINE [[nodiscard]] bool CreateDir(const PathType path)
 		}
 	}
 
-	LOG_DEBUG_NEW("Dir {} is created successfully", path);
+	LOG_DEBUG("Dir {} is created successfully", path);
 	return true;
 }
 
@@ -1498,7 +1550,7 @@ FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(const FileTyp
 	case FileType::Sock:
 		return "Sock";
 	default:
-		LOG_ERROR_NEW("Unknown type: {}", U(type));
+		LOG_ERROR("Unknown type: {}", U(type));
 		return "Unknown";
 	}
 }
@@ -1515,7 +1567,8 @@ FORCE_INLINE [[nodiscard]] bool List(T<std::string>& container, const PathOrDirT
 		dirPtr = dd.value;
 
 		if (dd.value == nullptr) [[unlikely]] {
-			LOG_ERROR_NEW("Error opening directory: {}. Error №{}: {}", pathOrDir, errno, std::strerror(errno));
+			const auto error{ errno };
+			LOG_ERROR("Error opening directory: {}. Error №{}: {}", pathOrDir, error, std::strerror(error));
 			return false;
 		}
 	}

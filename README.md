@@ -46,7 +46,7 @@ See the [Building](#-building) section below for additional information.
 
 ### [Utility Modules](library/source/help/)
 
-- [**Log:**](library/source/help/log.h) Multiple log levels and console/file outputs.
+- [**Log:**](library/source/help/log.inl) Logging tool with broad flexibility and minimal overhead.
 - [**Time:**](library/source/help/time.h) Time utilities and event scheduling.
 - [**HTML:**](library/source/help/html.h) Parser module.
 - [**JSON:**](library/source/help/json.h) Parser and producer module.
@@ -126,9 +126,9 @@ Use the following targets with `make` to build the library, applications, and te
 
 | Target | Action |
 | --- | --- |
-| all (default) | Build the shared library, Manager and all native test executables. |
-| library | Build the shared library. |
-| apps or manager | Build the library and the Manager application. |
+| all (default) | Build both library formats, Manager and all native test executables. |
+| library | Build the static archive and the shared library. |
+| apps or manager | Build Manager with MSAPI linked into the executable. |
 | tests, unit, integration | Build all test suites or one category. |
 | run-tests | Build and run all native tests. |
 | check | Build everything and run all native tests. |
@@ -139,6 +139,12 @@ Use the following targets with `make` to build the library, applications, and te
 | check-clang-format | Check C++ and JavaScript formatting. |
 | check-markdown | Check Markdown files tracked by Git with `mdl` and [.mdlrc](.mdlrc). |
 
+### Executable dependencies
+
+Apps and native tests link MSAPI from the static archive in every profile. This keeps exception handling in one executable with a single GCC unwinder.
+
+Release produces fully static executables and requires the static system libraries at build time. Fast and Debug use the system runtime dynamically. Debug also needs the sanitizer runtimes.
+
 ### Build options
 
 Set these variables in the environment or on the Make command line:
@@ -147,6 +153,12 @@ Set these variables in the environment or on the Make command line:
 - **MSAPI_ALWAYS_INLINE** defaults to AUTO, which enables forced inlining in Debug and Release and disables it in Fast. Set YES or NO to override the profile for all targets.
 - **MSAPI_DEBUG_VAR_TRACKING** applies only to Debug and defaults to YES. Use NO to disable assignment tracking with the -fno-var-tracking-assignments compiler flag.
 - **MSAPI_GCC** selects the C++ compiler. Make also accepts **CXX** and defaults to g++-16. See [options](make/options.mk) for the flags.
+
+**MSAPI_LOGGER_DIAGNOSTIC** is a compile-time macro that defaults to `0` (disabled). Set it to `1` through `CPPFLAGS` to report buffer wait counts and total wait time in nanoseconds separately for reads and writes. The logger prints these statistics at Info level during shutdown.
+
+```bash
+make MSAPI_BUILD_PROFILE=Fast CPPFLAGS=-DMSAPI_LOGGER_DIAGNOSTIC=1 test-log
+```
 
 ### Optional Bash scripts
 

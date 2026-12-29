@@ -625,7 +625,7 @@ FORCE_INLINE Connection::Data::Data(std::unique_ptr<Connection>&& connection, SS
 FORCE_INLINE void Connection::Data::SetPthreadId(const uint64_t id) noexcept
 {
 	if (m_pthreadId != 0) [[unlikely]] {
-		LOG_WARNING_NEW("Pthread id: {} cannot be changed for connection id: {}", m_pthreadId, m_connection->GetId());
+		LOG_WARNING("Pthread id: {} cannot be changed for connection id: {}", m_pthreadId, m_connection->GetId());
 		return;
 	}
 
@@ -636,7 +636,7 @@ FORCE_INLINE [[nodiscard]] bool Connection::Data::SetPthreadRecvLoop(
 	std::function<void(const std::shared_ptr<Data>&)>&& func) noexcept
 {
 	if (m_pthreadRecvLoop != nullptr) [[unlikely]] {
-		LOG_WARNING_NEW("Pthread recv loop cannot be changed for connection id: {}", m_connection->GetId());
+		LOG_WARNING("Pthread recv loop cannot be changed for connection id: {}", m_connection->GetId());
 		return false;
 	}
 
@@ -716,23 +716,23 @@ FORCE_INLINE [[nodiscard]] uint64_t Connection::Recv(void* const buffer, const u
 					m_closeReason = CloseReason::ReceiveEnded;
 					m_endTimestamp = Timer{};
 				}
-				LOG_INFO_NEW("Socket is closed by other side, connection id: {}", m_id);
+				LOG_INFO("Socket is closed by other side, connection id: {}", m_id);
 				return 0;
 			}
 
-			LOG_DEBUG_NEW("Socket is closed on our side, connection id: {}", m_id);
+			LOG_DEBUG("Socket is closed on our side, connection id: {}", m_id);
 			return 0;
 		}
 
-		++m_failedRecvCount;
 		const auto error{ errno };
+		++m_failedRecvCount;
 		if (error == EINTR) {
 			if (!m_isUsable.load(std::memory_order_relaxed)) {
-				LOG_DEBUG_NEW("Recv returned EINTR on unusable socket, connection id: {}", m_id);
+				LOG_DEBUG("Recv returned EINTR on unusable socket, connection id: {}", m_id);
 				return 0;
 			}
 
-			LOG_DEBUG_NEW("Recv returned EINTR on working socket, connection id: {}", m_id);
+			LOG_DEBUG("Recv returned EINTR on working socket, connection id: {}", m_id);
 			continue;
 		}
 
@@ -740,13 +740,12 @@ FORCE_INLINE [[nodiscard]] uint64_t Connection::Recv(void* const buffer, const u
 			// EWOULDBLOCK is the same error as EAGAIN on Linux
 			if (error == EAGAIN || error == EWOULDBLOCK) {
 				if (!m_isUsable.load(std::memory_order_relaxed)) {
-					LOG_DEBUG_NEW(
+					LOG_DEBUG(
 						"Non-blocking recv returned EAGAIN/EWOULDBLOCK on unusable socket, connection id: {}", m_id);
 					return 0;
 				}
 
-				LOG_DEBUG_NEW(
-					"Non-blocking recv returned EAGAIN/EWOULDBLOCK on working socket, connection id: {}", m_id);
+				LOG_DEBUG("Non-blocking recv returned EAGAIN/EWOULDBLOCK on working socket, connection id: {}", m_id);
 				continue;
 			}
 		}
@@ -758,8 +757,7 @@ FORCE_INLINE [[nodiscard]] uint64_t Connection::Recv(void* const buffer, const u
 			m_endTimestamp = Timer{};
 		}
 
-		LOG_ERROR_NEW(
-			"Recv returned unrecoverable error №{}: {}, connection id: {}", error, std::strerror(error), m_id);
+		LOG_ERROR("Recv returned unrecoverable error №{}: {}, connection id: {}", error, std::strerror(error), m_id);
 		return 0;
 	}
 }
@@ -767,7 +765,7 @@ FORCE_INLINE [[nodiscard]] uint64_t Connection::Recv(void* const buffer, const u
 FORCE_INLINE [[nodiscard]] bool Connection::Send(const void* const buffer, const uint64_t size, const int32_t flags)
 {
 	if (size == 0) [[unlikely]] {
-		LOG_WARNING_NEW("Send requires a positive size, connection id: {}", m_id);
+		LOG_WARNING("Send requires a positive size, connection id: {}", m_id);
 		return false;
 	}
 
@@ -778,7 +776,7 @@ FORCE_INLINE [[nodiscard]] bool Connection::Send(const void* const buffer, const
 		{
 			const auto isStillUsable{ m_isUsable.load(std::memory_order_relaxed) };
 			if (!isStillUsable) [[unlikely]] {
-				LOG_PROTOCOL_NEW("Attempt to send on inactive connection id: {} is interrupted", m_id);
+				LOG_PROTOCOL("Attempt to send on inactive connection id: {} is interrupted", m_id);
 				return false;
 			}
 		}
@@ -796,8 +794,7 @@ FORCE_INLINE [[nodiscard]] bool Connection::Send(const void* const buffer, const
 					m_endTimestamp = Timer{};
 				}
 				++m_failedSendCount;
-				LOG_ERROR_NEW(
-					"Send returned invalid count: {}, requested: {}, connection id: {}", count, remaining, m_id);
+				LOG_ERROR("Send returned invalid count: {}, requested: {}, connection id: {}", count, remaining, m_id);
 				return false;
 			}
 
@@ -813,7 +810,7 @@ FORCE_INLINE [[nodiscard]] bool Connection::Send(const void* const buffer, const
 				m_closeReason = CloseReason::SendError;
 				m_endTimestamp = Timer{};
 			}
-			LOG_DEBUG_NEW("Send returns zero, connection id: {}", m_id);
+			LOG_DEBUG("Send returns zero, connection id: {}", m_id);
 			return false;
 		}
 
@@ -822,11 +819,11 @@ FORCE_INLINE [[nodiscard]] bool Connection::Send(const void* const buffer, const
 		if (error == EINTR) {
 			const auto isStillUsable{ m_isUsable.load(std::memory_order_relaxed) };
 			if (!isStillUsable) {
-				LOG_DEBUG_NEW("Send returned EINTR on shutdown socket, connection id: {}", m_id);
+				LOG_DEBUG("Send returned EINTR on shutdown socket, connection id: {}", m_id);
 				return false;
 			}
 
-			LOG_DEBUG_NEW("Send returned EINTR, connection id: {}", m_id);
+			LOG_DEBUG("Send returned EINTR, connection id: {}", m_id);
 			continue;
 		}
 
@@ -836,7 +833,7 @@ FORCE_INLINE [[nodiscard]] bool Connection::Send(const void* const buffer, const
 			m_closeReason = CloseReason::SendError;
 			m_endTimestamp = Timer{};
 		}
-		LOG_ERROR_NEW("Send failed with error №{}: {}, connection id: {}", error, std::strerror(error), m_id);
+		LOG_ERROR("Send failed with error №{}: {}, connection id: {}", error, std::strerror(error), m_id);
 		return false;
 	}
 
@@ -907,10 +904,10 @@ FORCE_INLINE void Connection::Close(const CloseReason reason) noexcept
 	if (shutdown(m_connection, SHUT_RDWR) == -1) [[unlikely]] {
 		const auto error{ errno };
 		if (error == ENOTCONN) {
-			LOG_DEBUG_NEW("Is already closed, connection id: {}", m_id);
+			LOG_DEBUG("Is already closed, connection id: {}", m_id);
 		}
 		else {
-			LOG_WARNING_NEW("Shutdown is failed, connection id: {}. Error №{}: {}", m_id, error, std::strerror(error));
+			LOG_WARNING("Shutdown is failed, connection id: {}. Error №{}: {}", m_id, error, std::strerror(error));
 		}
 	}
 
@@ -918,12 +915,12 @@ FORCE_INLINE void Connection::Close(const CloseReason reason) noexcept
 	const Lock::Atomic::Guard _{ m_sendLock };
 
 	if (close(m_connection) != -1) [[likely]] {
-		LOG_DEBUG_NEW("Is closed, connection id: {}", m_id);
+		LOG_DEBUG("Is closed, connection id: {}", m_id);
 		return;
 	}
 
 	const auto error{ errno };
-	LOG_WARNING_NEW("Closing is failed, connection id: {}. Error №{}: {}", m_id, error, std::strerror(error));
+	LOG_WARNING("Closing is failed, connection id: {}. Error №{}: {}", m_id, error, std::strerror(error));
 }
 
 FORCE_INLINE [[nodiscard]] constexpr std::string_view Connection::EnumToString(const Type type) noexcept
@@ -941,7 +938,7 @@ FORCE_INLINE [[nodiscard]] constexpr std::string_view Connection::EnumToString(c
 	case Type::Max:
 		return "Max";
 	default:
-		LOG_ERROR_NEW("Unknown connection type: {}", U(type));
+		LOG_ERROR("Unknown connection type: {}", U(type));
 		return "Unknown";
 	}
 }
@@ -968,7 +965,7 @@ FORCE_INLINE [[nodiscard]] constexpr std::string_view Connection::EnumToString(c
 	case CloseReason::Max:
 		return "Max";
 	default:
-		LOG_ERROR_NEW("Unknown connection close reason: {}", U(reason));
+		LOG_ERROR("Unknown connection close reason: {}", U(reason));
 		return "Unknown";
 	}
 }

@@ -472,7 +472,7 @@ FORCE_INLINE std::wstring StringToWstring(const char* cstr)
 			extraBytes = 3;
 		}
 		else {
-			LOG_WARNING_NEW("Invalid UTF-8 lead byte in input: {}", cstr);
+			LOG_WARNING("Invalid UTF-8 lead byte in input: {}", cstr);
 			return {};
 		}
 
@@ -480,7 +480,7 @@ FORCE_INLINE std::wstring StringToWstring(const char* cstr)
 		for (uint32_t index{}; index < extraBytes; ++index) {
 			unsigned char next{ *ptr };
 			if ((next & 0xC0) != 0x80) {
-				LOG_WARNING_NEW("Invalid UTF-8 continuation byte in input: {}", cstr);
+				LOG_WARNING("Invalid UTF-8 continuation byte in input: {}", cstr);
 				return {};
 			}
 			codePoint = codePoint << 6 | static_cast<uint32_t>(next & 0x3F);
@@ -606,8 +606,8 @@ FORCE_INLINE [[nodiscard]] bool GetStringIp(const in_addr addr, SString<Capacity
 		return true;
 	}
 
-	LOG_ERROR_NEW(
-		"Failed attempt to convert binary IPv4 address to string. Error №{}: {}", errno, std::strerror(errno));
+	const auto error{ errno };
+	LOG_ERROR("Failed attempt to convert binary IPv4 address to string. Error №{}: {}", error, std::strerror(error));
 	return false;
 }
 
@@ -630,7 +630,7 @@ FORCE_INLINE [[nodiscard]] std::string_view Base64Encode(const std::span<T> data
 	static const char B64_ALPHABET[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 	if (const auto required{ (data.size() + 2) / 3 * 4 }; buffer.size() < required) [[unlikely]] {
-		LOG_WARNING_NEW(
+		LOG_WARNING(
 			"Buffer size is insufficient for Base64 encoding. Required: {}, Provided: {}", required, buffer.size());
 		return {};
 	}
@@ -707,20 +707,20 @@ FORCE_INLINE [[nodiscard]] std::span<const T> Base64Decode(const std::string_vie
 
 	const auto size{ data.size() };
 	if (size % 4 != 0) [[unlikely]] {
-		LOG_WARNING_NEW("Invalid Base64 size {}", size);
+		LOG_WARNING("Invalid Base64 size {}", size);
 		return {};
 	}
 
 	const auto firstPadding{ (data[size - 2] == '=' ? 1 : 0) };
 	const auto secondPadding{ (data[size - 1] == '=' ? 1 : 0) };
 	if (firstPadding && !secondPadding) [[unlikely]] {
-		LOG_WARNING_NEW("Invalid Base64 padding pattern in input: {}", data);
+		LOG_WARNING("Invalid Base64 padding pattern in input: {}", data);
 		return {};
 	}
 
 	if (const auto required{ size / 4 * 3 - static_cast<size_t>(firstPadding) - static_cast<size_t>(secondPadding) };
 		buffer.size() < required) [[unlikely]] {
-		LOG_WARNING_NEW(
+		LOG_WARNING(
 			"Buffer size is insufficient for Base64 decoding. Required: {}, Provided: {}", required, buffer.size());
 		return {};
 	}
@@ -734,7 +734,7 @@ FORCE_INLINE [[nodiscard]] std::span<const T> Base64Decode(const std::string_vie
 		const auto v3{ B64_LUT[static_cast<uint8_t>(data[index + 2])] };
 		const auto v4{ B64_LUT[static_cast<uint8_t>(data[index + 3])] };
 		if (v1 < 0 || v2 < 0 || v3 < 0 || v4 < 0) [[unlikely]] {
-			LOG_WARNING_NEW("Invalid Base64 character in input: {}", data);
+			LOG_WARNING("Invalid Base64 character in input: {}", data);
 			return {};
 		}
 
@@ -751,7 +751,7 @@ FORCE_INLINE [[nodiscard]] std::span<const T> Base64Decode(const std::string_vie
 	const auto v3{ B64_LUT[static_cast<uint8_t>(data[lastIndex + 2])] };
 	const auto v4{ B64_LUT[static_cast<uint8_t>(data[lastIndex + 3])] };
 	if (v1 < 0 || v2 < 0) [[unlikely]] {
-		LOG_WARNING_NEW("Invalid Base64 character in input: {}", data);
+		LOG_WARNING("Invalid Base64 character in input: {}", data);
 		return {};
 	}
 

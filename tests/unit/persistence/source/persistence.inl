@@ -80,7 +80,7 @@ FORCE_INLINE [[nodiscard]] bool Persistence()
 		{
 			if (!path.empty() && IO::HasPath(path)) {
 				if (!IO::Remove</*Buffer=*/512>(path)) {
-					LOG_ERROR_NEW("Cannot remove test dir: {}, clean it before next test execution", path);
+					LOG_ERROR("Cannot remove test dir: {}, clean it before next test execution", path);
 				}
 			}
 		}
@@ -126,7 +126,7 @@ FORCE_INLINE [[nodiscard]] bool Persistence()
 
 	const auto testPersistence{ [&t, &path]<template <typename> typename Container, typename Type>(
 									const std::string_view suiteName, const auto& makeObject) -> bool {
-		LOG_INFO_NEW("Persistence suite: {}", suiteName);
+		LOG_INFO("Persistence suite: {}", suiteName);
 		using PersistenceType = MSAPI::Persistence::Single<Container, Type>;
 		constexpr bool REMAIN{ PersistenceType::REMAIN };
 		constexpr bool CLEAR{ PersistenceType::CLEAR };
@@ -759,7 +759,7 @@ FORCE_INLINE [[nodiscard]] bool Persistence()
 	} };
 
 	const auto testPair{ [&t, &path]<template <typename...> typename Map>(const std::string_view suiteName) -> bool {
-		LOG_INFO_NEW("Persistence pair suite: {}", suiteName);
+		LOG_INFO("Persistence pair suite: {}", suiteName);
 		using PersistenceType = MSAPI::Persistence::Pair<Map, int32_t, int64_t>;
 		using Object = typename PersistenceType::Object;
 		constexpr bool REMAIN{ PersistenceType::REMAIN };
