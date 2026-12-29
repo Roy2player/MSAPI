@@ -189,7 +189,6 @@ public:
 		 * @todo Add tests coverage.
 		 */
 		FORCE_INLINE explicit Accessor(CircleContainer<T, Size>& container) noexcept
-			// Friendship access.
 			: m_elements{ container.m_elements }
 		{
 		}
@@ -269,9 +268,6 @@ public:
 
 private:
 	std::array<T, Size> m_elements;
-
-	// Access to the elements.
-	friend class Accessor;
 };
 
 const inline thread_local auto T_PTHREAD_ID{ gettid() };
@@ -432,14 +428,12 @@ public:
 		FORCE_INLINE explicit ReadGuard(Buffer& buffer, WaitStatistics& waits) noexcept
 			: m_buffer{ buffer }
 		{
-			// Friendship access.
 			const auto targetWritesIndex{ m_buffer.m_readsCounter.load(std::memory_order_acquire) };
 
 			if constexpr (MSAPI_LOGGER_DIAGNOSTIC) {
 				const Timer timestamp{};
 				bool waited{};
 				while (true) {
-					// Friendship access.
 					const auto writesCounter{ m_buffer.m_writesCounter.load(std::memory_order_acquire) };
 					if (writesCounter > targetWritesIndex) [[likely]] {
 						if (waited) {
@@ -449,19 +443,16 @@ public:
 					}
 
 					waited = true;
-					// Friendship access.
 					m_buffer.m_writesCounter.wait(writesCounter, std::memory_order_acquire);
 				}
 			}
 			else {
 				while (true) {
-					// Friendship access.
 					const auto writesCounter{ m_buffer.m_writesCounter.load(std::memory_order_acquire) };
 					if (writesCounter > targetWritesIndex) [[likely]] {
 						return;
 					}
 
-					// Friendship access.
 					m_buffer.m_writesCounter.wait(writesCounter, std::memory_order_acquire);
 				}
 			}
@@ -476,7 +467,6 @@ public:
 		 */
 		FORCE_INLINE ~ReadGuard() noexcept
 		{
-			// Friendship access.
 			(void)m_buffer.m_readsCounter.fetch_add(1, std::memory_order_release);
 			m_buffer.m_readsCounter.notify_all();
 		}
@@ -524,7 +514,6 @@ private:
 				bool waited{};
 
 				while (true) {
-					// Friendship access.
 					const auto turn{ m_buffer.m_readsCounter.load(std::memory_order_acquire) };
 					if (turn == ticket) [[likely]] {
 						if (waited) {
@@ -534,19 +523,16 @@ private:
 					}
 
 					waited = true;
-					// Friendship access.
 					m_buffer.m_readsCounter.wait(turn, std::memory_order_acquire);
 				}
 			}
 			else {
 				while (true) {
-					// Friendship access.
 					const auto turn{ m_buffer.m_readsCounter.load(std::memory_order_acquire) };
 					if (turn == ticket) [[likely]] {
 						return;
 					}
 
-					// Friendship access.
 					m_buffer.m_readsCounter.wait(turn, std::memory_order_acquire);
 				}
 			}
@@ -561,7 +547,6 @@ private:
 		 */
 		FORCE_INLINE ~WriteGuard() noexcept
 		{
-			// Friendship access.
 			(void)m_buffer.m_writesCounter.fetch_add(1, std::memory_order_release);
 			m_buffer.m_writesCounter.notify_one();
 		}
@@ -839,17 +824,17 @@ private:
 		}
 		m_size = prefixSize + size;
 	}
-
-	// Access for write counters.
-	friend class WriteGuard;
-	// Access for read counters.
-	friend class ReadGuard;
 };
 
 /**************************
- * @brief Functional wrapper for a circular buffer container with synchronized write access.
+ * @brief Queues records from multiple writers for one reader in FIFO order.
  *
- * @note The reader waits on the next slot in FIFO order. Only stop statistics sum the per-slot write counters.
+ * @note Writers share a ticket sequence. They register in 16 groups so that unrelated threads can update
+ * different cache lines when entering and leaving Write(). Threads whose IDs map to the same group share
+ * a counter safely. The group count limits the space used for counters and the work Stop() does to check them.
+ * The reader waits on individual slots. Only stop statistics sum the per-slot write counters.
+ *
+ * @see SetRunning() for how shutdown accounts for writers that race with queue closure.
  *
  * @tparam BuffersCount Count of buffers in the circular container.
  * @tparam BufferSize Size of each buffer.
@@ -862,14 +847,44 @@ template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign>
 class Buffers {
 private:
 	/**************************
-	 * @brief Registers a writer and captures the queue flags in the same atomic operation.
+	 * @brief Tracks active writers and a pending shutdown notification in one atomic word.
+	 *
+	 * @note Each group occupies its own cache line on targets with 64-byte cache lines.
+	 *
+	 * @concurrency Yes.
+	 */
+	class alignas(64) WriterGroup {
+	private:
+		std::atomic<uint64_t> m_count{};
+
+	public:
+		/**************************
+		 * @brief Starts with no registered writers and no waiting shutdown thread.
+		 *
+		 * @locking Is not required.
+		 *
+		 * @test Yes.
+		 */
+		FORCE_INLINE WriterGroup() noexcept = default;
+
+		WriterGroup(const WriterGroup&) = delete;
+		WriterGroup(WriterGroup&&) = delete;
+		WriterGroup& operator=(const WriterGroup&) = delete;
+		WriterGroup& operator=(WriterGroup&&) = delete;
+
+		// The guard and SetRunning() coordinate through the same counter.
+		friend class Buffers;
+	};
+
+	/**************************
+	 * @brief Registers a writer before CanWrite() checks the shared queue flags.
 	 *
 	 * @concurrency No.
 	 */
 	class BusyWriterGuard {
 	private:
 		Buffers& m_buffers;
-		const uint64_t m_previousState;
+		std::atomic<uint64_t>& m_count;
 
 	public:
 		/**************************
@@ -881,8 +896,11 @@ private:
 		 */
 		FORCE_INLINE explicit BusyWriterGuard(Buffers& buffers) noexcept
 			: m_buffers{ buffers }
-			, m_previousState{ buffers.m_state.fetch_add(ONE_WRITER, std::memory_order_acquire) }
+			// Friendship access. Keep the same counter for the entire message, including all continuations.
+			, m_count{ buffers.m_groups[static_cast<uint64_t>(T_PTHREAD_ID) % GROUP_COUNT].m_count }
 		{
+			// Registration must precede the flag check so Stop() can account for a writer paused between them.
+			(void)m_count.fetch_add(ONE_WRITER, std::memory_order_acquire);
 		}
 
 		BusyWriterGuard(const BusyWriterGuard&) = delete;
@@ -891,47 +909,55 @@ private:
 		BusyWriterGuard& operator=(BusyWriterGuard&&) = delete;
 
 		/**************************
-		 * @brief Wakes Stop() when the last writer leaves the closed queue.
+		 * @brief Wakes Stop() when the last writer leaves a group being drained.
 		 *
 		 * @test Yes.
 		 */
 		FORCE_INLINE ~BusyWriterGuard() noexcept
 		{
-			const auto state{ m_buffers.m_state.fetch_sub(ONE_WRITER, std::memory_order_release) };
-			if ((state & RUNNING) == 0 && (state & WRITERS_MASK) == ONE_WRITER) [[unlikely]] {
-				m_buffers.m_state.notify_one();
+			const auto state{ m_count.fetch_sub(ONE_WRITER, std::memory_order_release) };
+			if (state == (WAITING | ONE_WRITER)) [[unlikely]] {
+				m_count.notify_one();
 			}
 		}
 
 		/**************************
+		 * @brief Checks whether the registered writer may reserve its first ticket.
+		 *
 		 * @param action Action requested by the writer.
 		 *
-		 * @return True if the buffers were allocated and the queue was open or this is the final stop record.
+		 * @return True if the buffers are allocated and either the queue is open or the action is Stop.
 		 *
 		 * @test Yes.
 		 */
 		FORCE_INLINE [[nodiscard]] bool CanWrite(const ReadAction action) const noexcept
 		{
-			return (m_previousState & ALLOCATED) != 0
-				&& ((m_previousState & RUNNING) != 0 || action == ReadAction::Stop);
+			const auto flags{ m_buffers.m_state.load(std::memory_order_acquire) };
+			return (flags & ALLOCATED) != 0 && ((flags & RUNNING) != 0 || action == ReadAction::Stop);
 		}
 	};
 
 private:
-	// Bits 0 and 1 retain the allocation and admission flags across writer count changes.
+	// All slots have storage. Stop() preserves this flag for the next run.
 	static inline constexpr uint64_t ALLOCATED{ 1 << 0 };
+	// The reader accepts ordinary writes. Only the final stop record can bypass this flag.
 	static inline constexpr uint64_t RUNNING{ 1 << 1 };
-	// Bits 2 through 63 count writers, including those waiting for a slot.
-	static inline constexpr uint64_t ONE_WRITER{ 1 << 2 };
-	static inline constexpr uint64_t WRITERS_MASK{ ~(ALLOCATED | RUNNING) };
+	// Writers with the same thread ID modulo this count share a counter.
+	static inline constexpr uint64_t GROUP_COUNT{ 16 };
+	// The low bit requests a notification when this group drains.
+	static inline constexpr uint64_t WAITING{ 1 };
+	// The upper bits count writers, including writers waiting for slots.
+	static inline constexpr uint64_t ONE_WRITER{ 2 };
 
 private:
 	CircleContainer<Buffer<BufferSize, BufferAlign>, BuffersCount> m_container;
 	CircleContainer<Buffer<BufferSize, BufferAlign>, BuffersCount>::Accessor m_accessor{ m_container };
-	std::atomic<uint64_t> m_state{};
+	// Keep the shared flags off the cache line modified by each ticket reservation.
+	alignas(WriterGroup) std::atomic<uint64_t> m_state{};
 	std::atomic<uint64_t> m_skippedWritesCounter{};
 	std::atomic<uint64_t> m_exceptionsCounter{};
 	WaitStatistics m_writeWaitStatistics;
+	std::array<WriterGroup, GROUP_COUNT> m_groups{};
 
 public:
 	/**************************
@@ -976,6 +1002,12 @@ public:
 	/**************************
 	 * @brief Enables buffered writes or closes the queue to new writers and waits for accepted messages.
 	 *
+	 * @note Shutdown clears RUNNING before setting WAITING in each group. A writer that registers before
+	 * its group's update either finishes first or contributes to the count that shutdown waits on.
+	 * Every counter change is a read-modify-write operation, so later registrations acquire the release
+	 * sequence started by setting WAITING, even after shutdown clears that bit. These writers see the
+	 * closed queue or a subsequent restart. Shutdown can therefore drain each group once.
+	 *
 	 * @param running Whether to accept new messages.
 	 *
 	 * @pre Keep the reader running until all accepted writers finish.
@@ -991,20 +1023,29 @@ public:
 			return;
 		}
 
-		// Earlier registrations are counted here. Later writers observe RUNNING cleared by this operation.
-		auto state{ m_state.fetch_and(~RUNNING, std::memory_order_acq_rel) };
-
-		// Briefly spin for short writes, then sleep if a writer is preempted or waiting for a slot.
+		(void)m_state.fetch_and(~RUNNING, std::memory_order_release);
 		constexpr uint32_t spinCount{ 16 };
-		uint32_t spin{};
-		while ((state & WRITERS_MASK) != 0) {
-			if (spin < spinCount) {
-				++spin;
+		for (auto& group : m_groups) {
+			// Friendship access.
+			auto& count{ group.m_count };
+
+			// Publish closure even for idle groups. Add WAITING to the old value returned by fetch_or.
+			auto state{ count.fetch_or(WAITING, std::memory_order_acq_rel) | WAITING };
+
+			// Spin briefly for short writes, then let the last writer in this group wake us.
+			uint32_t spin{};
+			while (state != WAITING) {
+				if (spin < spinCount) {
+					++spin;
+				}
+				else {
+					count.wait(state, std::memory_order_relaxed);
+				}
+				state = count.load(std::memory_order_acquire);
 			}
-			else {
-				m_state.wait(state, std::memory_order_relaxed);
-			}
-			state = m_state.load(std::memory_order_acquire);
+
+			// A rejected write can register after the zero check. Preserve its count when clearing WAITING.
+			(void)count.fetch_and(~WAITING, std::memory_order_release);
 		}
 	}
 
@@ -1076,8 +1117,9 @@ public:
 	/**************************
 	 * @brief Queues one complete message. Counts rejected writes without reserving a slot.
 	 *
-	 * @note Ordinary writes require allocated buffers and a running reader. A writer waits if the reader
-	 * has yet to release its reserved slot.
+	 * @note Ordinary writes require allocated buffers and a running reader. The guard registers before
+	 * checking these flags. An accepted writer stays registered while waiting for slots and publishing
+	 * every part of the message, even if Stop() closes the queue in the meantime.
 	 *
 	 * @tparam Args Types of the checked message arguments.
 	 *
@@ -1140,11 +1182,9 @@ inline constexpr bool DIRECTLY{};
  * destination with the same timestamp. TO_BUFFER formats an oversized message again into a temporary string.
  * A formatting failure replaces a queued message with an error record before the first part is published.
  * The logger splits ready-to-write strings directly.
- * @note Logging cost:
- * - One compare in case of disabled logging level;
- * - Copying a message in buffer and formatting if any on enabled logging level and available buffer.
- * Writers reserve slots in FIFO order. Each writer waits only for its own slot. A single reader thread consumes
- * the records and releases the slots for reuse.
+ * @note A disabled LOG_* call costs one level check. Each TO_BUFFER call registers in one writer group
+ * and checks the queue flags. Accepted writers reserve one ticket per record and wait only for their own
+ * slots to copy or format the message. A single reader consumes and releases the slots in ticket order.
  * @note Includes five logging levels: PROTOCOL, DEBUG, INFO, WARNING, and ERROR - from high to low priority. Higher
  * level includes all lower levels. Log entry pattern is: "# YYYY-MM-DD HH:MM:SS.NNNNNNNNN {:<8 Level} {:>7 Pthread id}
  * Function(Line) Message.\n"
@@ -1160,8 +1200,8 @@ inline constexpr bool DIRECTLY{};
  * @note With MSAPI_LOGGER_DIAGNOSTIC enabled, the logger will track waiting times and counts for both unique reads and
  * writes. Results will be printed in info level at the successful stop.
  *
- * @see Buffers::Write() for the conditions under which the logger skips writes, Stop() for the caller's
- * responsibilities during shutdown, and guidelines/logging.md for logging conventions.
+ * @see Buffers::Write() for admission rules, Buffers::SetRunning() for writer synchronization, Stop()
+ * for shutdown behavior, and guidelines/logging.md for logging conventions.
  *
  * @tparam BuffersCount Count of buffers in the circular container.
  * @tparam BufferSize Size of each buffer.
@@ -1241,11 +1281,14 @@ public:
 	 * @note This call does not deallocate the allocated buffers.
 	 * @note The reader snapshots the counters before writing the final statistics at debug level. Errors while
 	 * printing the statistics, closing the file or flushing the console are counted after this snapshot.
-	 * @note With MSAPI_LOGGER_DIAGNOSTIC enabled, the logger will print diagnostic statistics about buffer
-	 * waits into info level.
-	 * @note Stop() closes the queue to new writers and keeps the reader running until writers publish every
-	 * part of each accepted message. Later buffered writes are skipped and counted until the next successful Start().
-	 * Direct output remains available.
+	 * @note Stop() closes the queue and keeps the reader running while it waits for each writer group.
+	 * It queues the stop marker only after writers publish every part of each accepted message.
+	 * With MSAPI_LOGGER_DIAGNOSTIC enabled, the logger announces shutdown before closing the queue and
+	 * attaches the marker to the Info-level diagnostic statistics. Otherwise the announcement carries the marker.
+	 * The logger skips and counts later buffered writes until the next successful Start(). Direct output
+	 * remains available.
+	 *
+	 * @see Buffers::SetRunning() for how writers synchronize with shutdown.
 	 *
 	 * @locking Holds m_lifecycleLock and takes m_directWriteLock for direct output, file closure and console flush.
 	 *
@@ -1272,16 +1315,18 @@ public:
 
 		m_buffers.SetRunning(false);
 		if constexpr (MSAPI_LOGGER_DIAGNOSTIC) {
-			const auto& writeWaits{ m_buffers.GetWriteWaitStatistics() };
-			m_buffers.Write(ReadAction::Stop, Level::Info, LOG_PLACE,
+			// Check the format string before Buffers::Write forwards it through its argument pack.
+			constexpr std::format_string<uint64_t, uint64_t, uint64_t, uint64_t> pattern{
 				"Diagnostic statistics:\n{{"
 				"\n\tBuffers write beginning waiting counter     : {}"
 				"\n\tBuffers write beginning waiting nanoseconds : {}"
 				"\n\tBuffers read beginning waiting counter      : {}"
 				"\n\tBuffers read beginning waiting nanoseconds  : {}"
-				"\n}}",
-				writeWaits.GetCounter(), writeWaits.GetNanoseconds(), m_readWaitStatistics.GetCounter(),
-				m_readWaitStatistics.GetNanoseconds());
+				"\n}}"
+			};
+			const auto& writeWaits{ m_buffers.GetWriteWaitStatistics() };
+			m_buffers.Write(ReadAction::Stop, Level::Info, LOG_PLACE, pattern, writeWaits.GetCounter(),
+				writeWaits.GetNanoseconds(), m_readWaitStatistics.GetCounter(), m_readWaitStatistics.GetNanoseconds());
 		}
 		else {
 			m_buffers.Write(ReadAction::Stop, Level::Debug, LOG_PLACE, stopping);

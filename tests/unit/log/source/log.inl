@@ -18,7 +18,7 @@
  * @brief Unit tests for buffered logger shutdown.
  *
  * 1. Closing a full ring waits for the remaining parts of an accepted message.
- * 2. Concurrent shutdown leaves only complete messages and a clean queue for restart.
+ * 2. Writers sharing a group finish accepted messages before shutdown and leave a clean queue for restart.
  */
 
 #ifndef MSAPI_UNIT_TEST_LOG_INL
@@ -117,16 +117,20 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 	{
 		Log::Logger<1, 128, 64, 1024> logger;
 		RETURN_IF_FALSE(t.Assert(logger.Start("Writers", path), true, "Start the logger"));
-		constexpr std::string_view markers{ "~^|@" };
+		// Seventeen live writers guarantee a collision among the sixteen groups, regardless of thread IDs.
+		constexpr std::string_view markers{ "~^|@$%&*+=?!<>/[]" };
 		std::array<std::jthread, markers.size()> writers;
 		std::barrier start{ static_cast<int64_t>(writers.size() + 1) };
 		for (uint64_t index{}; index < writers.size(); ++index) {
 			writers[index] = std::jthread{ [&logger, &start, payload = std::string(message.size(), markers[index])]() {
+				start.arrive_and_wait();
 				logger.Write<Log::TO_BUFFER>(Log::Level::Info, "writer", std::string_view{ payload });
 				start.arrive_and_wait();
 				logger.Write<Log::TO_BUFFER>(Log::Level::Info, "writer", "{}", payload);
 			} };
 		}
+		// Start all writers together, then race their second writes with Stop().
+		start.arrive_and_wait();
 		start.arrive_and_wait();
 		logger.Stop();
 		for (auto& writer : writers) {
