@@ -64,7 +64,7 @@
  *
  * @return The concatenated compile-time string as a std::array of characters.
  *
- * @todo Add tests coverage.
+ * @test Yes.
  */
 template <uint64_t... Size> consteval auto Concatenate(const char (&... strings)[Size])
 {

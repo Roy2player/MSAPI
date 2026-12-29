@@ -38,6 +38,25 @@
 
 namespace MSAPI {
 
+namespace Test {
+
+namespace Unit {
+
+/**************************
+ * @brief Exercises the logger lifecycle, output, level filtering and buffered writes.
+ *
+ * @param path Test log directory with a trailing slash.
+ *
+ * @locking Is not required.
+ *
+ * @return True if all assertions pass.
+ */
+FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path);
+
+} // namespace Unit
+
+} // namespace Test
+
 namespace Log {
 
 /*---------------------------------------------------------------------------------
@@ -49,7 +68,7 @@ Declarations
  *
  * @return Description of the active exception as a string view.
  *
- * @todo Add tests coverage.
+ * @test Yes.
  */
 FORCE_INLINE [[nodiscard]] std::string_view CatchAnyException() noexcept;
 
@@ -62,7 +81,7 @@ enum class Level : int8_t { Undefined, Error, Warning, Info, Debug, Protocol, Ma
  *
  * @return The string representation of the log level.
  *
- * @todo Add tests coverage.
+ * @test Yes.
  */
 [[nodiscard]] constexpr std::string_view EnumToString(Level value) noexcept;
 
@@ -73,7 +92,7 @@ enum class Level : int8_t { Undefined, Error, Warning, Info, Debug, Protocol, Ma
  *
  * @return The string representation of the log level for logging purposes.
  *
- * @todo Add tests coverage.
+ * @test Yes.
  */
 [[nodiscard]] constexpr std::string_view EnumToLogString(Level value) noexcept;
 
@@ -215,7 +234,7 @@ public:
 		 *
 		 * @return Container of elements.
 		 *
-		 * @todo Add tests coverage.
+		 * @test Yes.
 		 */
 		FORCE_INLINE [[nodiscard]] std::array<T, Size>& GetElements() const noexcept;
 
@@ -303,7 +322,7 @@ public:
 	 *
 	 * @locking Is not required.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE void Record(const Timer& start) noexcept;
 
@@ -321,7 +340,7 @@ public:
 	 *
 	 * @return Total time spent waiting in nanoseconds.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE [[nodiscard]] uint64_t GetNanoseconds() const noexcept;
 };
@@ -338,7 +357,7 @@ enum class ReadAction : uint8_t { Undefined, Rotate, Stop, Max };
  *
  * @return The action name or "Unknown" for an unrecognized value.
  *
- * @todo Add tests coverage.
+ * @test Yes.
  */
 FORCE_INLINE [[nodiscard]] constexpr std::string_view EnumToString(ReadAction value) noexcept;
 
@@ -463,7 +482,7 @@ public:
 	 *
 	 * @locking Is not required.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE Buffer() noexcept = default;
 
@@ -474,7 +493,7 @@ public:
 	 *
 	 * @locking Is not required.
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE ~Buffer() noexcept;
 
@@ -1227,9 +1246,12 @@ private:
 	 *
 	 * @locking Takes m_lifecycleLock only for the stopped logger warning. Rotation can race with Stop().
 	 *
-	 * @todo Add tests coverage.
+	 * @test Yes.
 	 */
 	FORCE_INLINE void HandleEvent(const Timer::Event& event) noexcept final;
+
+	// Allow the unit test to deliver the daily timer event without waiting for midnight UTC+0.
+	friend bool MSAPI::Test::Unit::Logger(const std::string& path);
 };
 
 constexpr inline uint64_t BUFFERS_COUNT{ 1024 };

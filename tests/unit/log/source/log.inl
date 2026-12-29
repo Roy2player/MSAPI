@@ -25,7 +25,11 @@
  * 6. Direct output remains available when both buffered destinations are disabled.
  * 7. The logger handles both throwing and nonthrowing console errors and preserves the caller's settings.
  * 8. A write failure closes the file immediately and a restart restores file output.
- * 9. A console callback on the reader cannot stop its logger during startup.
+ * 9. A console callback on the reader cannot stop its logger during startup or shutdown.
+ * 10. Level names, record prefixes, read actions and exception descriptions retain their expected text.
+ * 11. Accessing ring storage preserves tickets and partially allocated rings release their buffers.
+ * 12. Wait statistics accumulate counts and nanoseconds across calls.
+ * 13. Only the daily timer rotates the file, after the reader prints the rotation record.
  */
 
 #ifndef MSAPI_UNIT_TEST_LOG_INL
@@ -35,9 +39,11 @@
 #include "../../../../library/source/test/test.inl"
 #include <algorithm>
 #include <barrier>
+#include <chrono>
 #include <filesystem>
 #include <semaphore>
 #include <sstream>
+#include <stdexcept>
 #include <utility>
 
 namespace MSAPI {
@@ -50,16 +56,7 @@ namespace Unit {
 Declarations
 ---------------------------------------------------------------------------------*/
 
-/**************************
- * @brief Exercises the logger lifecycle, output, level filtering and buffered writes.
- *
- * @param path Test log directory with a trailing slash.
- *
- * @locking Is not required.
- *
- * @return True if all assertions pass.
- */
-FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path);
+// Declared in log.inl for access to the daily timer callback.
 
 /*---------------------------------------------------------------------------------
 Definitions
@@ -93,7 +90,11 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 	});
 
 	const std::string message(/*size=*/1024, '~');
-	const auto readLog{ [&path](const std::string_view name) -> std::string {
+	const auto readFile{ [&path](const std::string& file) -> std::string {
+		std::ifstream stream{ path + file };
+		return { std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
+	} };
+	const auto readLog{ [&path, &readFile](const std::string_view name) -> std::string {
 		std::vector<std::string> files;
 		if (!IO::List<IO::FileType::Regular>(files, path.c_str())) {
 			return {};
@@ -102,8 +103,7 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 		if (file == files.end()) {
 			return {};
 		}
-		std::ifstream stream{ path + *file };
-		return { std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
+		return readFile(*file);
 	} };
 
 	// 1. Hold the first part while closing the queue. Only the last part carries the rotation action.
@@ -475,15 +475,21 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 			t.Assert(readLog("Recovered_").contains("queued file output restored"), true, "Write to the new file"));
 	}
 
-	// 9. Start() needs the reader to release the only slot before it can finish the startup message.
+	// 9. Start() waits for the only slot and Stop() waits for the reader. Both hold the lifecycle lock.
 	{
 		struct StopOnWrite final : std::stringbuf {
-			TestLogger* m_logger{};
+			TestLogger& m_logger;
+
+			explicit StopOnWrite(TestLogger& logger)
+				: m_logger{ logger }
+			{
+			}
 
 			[[nodiscard]] std::streamsize xsputn(const char* const data, const std::streamsize size) final
 			{
-				if (m_logger != nullptr && m_logger->IsRunning()) {
-					std::exchange(m_logger, nullptr)->Stop();
+				const std::string_view record{ data, static_cast<size_t>(size) };
+				if (record.contains("Logging loop is started") || record.contains("Logger is stopping")) {
+					m_logger.Stop();
 				}
 				return std::stringbuf::xsputn(data, size);
 			}
@@ -492,8 +498,7 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 		TestLogger logger;
 		RETURN_IF_FALSE(t.Assert(logger.SetToFile(false), true, "Disable file output"));
 		RETURN_IF_FALSE(t.Assert(logger.SetToConsole(true), true, "Enable the console callback"));
-		StopOnWrite console;
-		console.m_logger = &logger;
+		StopOnWrite console{ logger };
 		auto* const previous{ std::cout.rdbuf(&console) };
 		const bool started{ logger.Start("ReaderStop", path) };
 		const bool running{ logger.IsRunning() };
@@ -501,8 +506,126 @@ FORCE_INLINE [[nodiscard]] bool Logger(const std::string& path)
 		std::cout.rdbuf(previous);
 
 		RETURN_IF_FALSE(t.Assert(started && running, true, "The reader rejects its own stop request"));
-		RETURN_IF_FALSE(t.Assert(console.view().contains("Exceptions counter            : 1\n"), true,
-			"Count the rejected stop once and finish shutdown from the caller"));
+		RETURN_IF_FALSE(t.Assert(console.view().contains("Exceptions counter            : 2\n"), true,
+			"Reject both reader requests and finish shutdown from the caller"));
+	}
+
+	// 10. The log column includes padding and, for errors and warnings, console colors.
+	{
+		using Log::Level;
+		using Log::ReadAction;
+		static_assert(MSAPI_LOG_PLACE(42) == "Logger(42)");
+		static_assert(Log::EnumToString(Level::Undefined) == "Undefined");
+		static_assert(Log::EnumToString(Level::Error) == "Error");
+		static_assert(Log::EnumToString(Level::Warning) == "Warning");
+		static_assert(Log::EnumToString(Level::Info) == "Info");
+		static_assert(Log::EnumToString(Level::Debug) == "Debug");
+		static_assert(Log::EnumToString(Level::Protocol) == "Protocol");
+		static_assert(Log::EnumToString(Level::Max) == "Max");
+		static_assert(Log::EnumToLogString(Level::Undefined) == "Undefined");
+		static_assert(Log::EnumToLogString(Level::Error) == RED_BEGIN "ERROR   " COLOR_END);
+		static_assert(Log::EnumToLogString(Level::Warning) == YELLOW_BEGIN "WARNING " COLOR_END);
+		static_assert(Log::EnumToLogString(Level::Info) == "INFO    ");
+		static_assert(Log::EnumToLogString(Level::Debug) == "DEBUG   ");
+		static_assert(Log::EnumToLogString(Level::Protocol) == "PROTOCOL");
+		static_assert(Log::EnumToLogString(Level::Max).empty());
+		static_assert(Log::EnumToString(ReadAction::Undefined) == "Undefined");
+		static_assert(Log::EnumToString(ReadAction::Rotate) == "Rotate");
+		static_assert(Log::EnumToString(ReadAction::Stop) == "Stop");
+		static_assert(Log::EnumToString(ReadAction::Max) == "Max");
+		static_assert(Log::EnumToString(static_cast<ReadAction>(255)) == "Unknown");
+		constexpr auto unknown{ static_cast<Level>(-1) };
+		RETURN_IF_FALSE(t.Assert(Log::EnumToString(unknown), "Unknown", "Unknown level name"));
+		RETURN_IF_FALSE(t.Assert(Log::EnumToLogString(unknown), "UNKNOWN ", "Unknown level column"));
+
+		RETURN_IF_FALSE(t.Assert(Log::CatchAnyException(), "No active exception handled", "No active exception"));
+		try {
+			throw std::runtime_error{ "formatting failed" };
+		}
+		catch (...) {
+			RETURN_IF_FALSE(t.Assert(Log::CatchAnyException(), "formatting failed", "Preserve the exception text"));
+		}
+		try {
+			throw 42;
+		}
+		catch (...) {
+			RETURN_IF_FALSE(t.Assert(Log::CatchAnyException(), "Unknown exception type", "Nonstandard exception"));
+		}
+	}
+
+	// 11. Leave the second slot unallocated to exercise cleanup after partial allocation.
+	{
+		using Slot = Log::Buffer<128, 64>;
+		Log::CircleContainer<Slot, 2> ring;
+		Log::CircleContainer<Slot, 2>::Accessor writer{ ring };
+		auto& slots{ writer.GetElements() };
+		RETURN_IF_FALSE(t.Assert(slots.front().GetWritesCounter(), 0U, "New slots have no published records"));
+		RETURN_IF_FALSE(t.Assert(slots.front().Allocate(), true, "Allocate only the first slot"));
+		RETURN_IF_FALSE(t.Assert(writer.GetCounter(), 0U, "Accessing the storage reserves no tickets"));
+
+		uint64_t ticket{};
+		auto& slot{ writer.GetCurrent<Log::SYNCED>(ticket) };
+		RETURN_IF_FALSE(t.Assert(&slot == &slots.front() && ticket == 0, true, "First ticket owns the first slot"));
+		Log::WaitStatistics waits;
+		std::atomic<uint64_t> errors{};
+		slot.Write(writer, ticket, waits, errors, Log::ReadAction::Undefined, Log::Level::Info, "slot", "payload");
+		RETURN_IF_FALSE(t.Assert(slot.GetWritesCounter(), 1U, "The slot publishes its first record"));
+		const Slot::ReadGuard guard{ slot, waits };
+		RETURN_IF_FALSE(t.Assert(reinterpret_cast<uintptr_t>(slot.GetBuffer()) % 64, 0U, "Slot storage is aligned"));
+		RETURN_IF_FALSE(t.Assert(std::string_view{ slot.GetBuffer(), slot.GetSize() }.ends_with(" slot payload"), true,
+			"The allocated slot holds the complete record"));
+	}
+
+	// 12. Backdate the start so the test needs no sleeps or assumptions about scheduling latency.
+	{
+		Log::WaitStatistics waits;
+		RETURN_IF_FALSE(t.Assert(waits.GetNanoseconds(), 0U, "No wait time before the first record"));
+		const Timer start{ std::chrono::system_clock::now() - std::chrono::seconds{ 1 } };
+		constexpr uint64_t second{ std::chrono::nanoseconds{ std::chrono::seconds{ 1 } }.count() };
+		waits.Record(start);
+		const auto first{ waits.GetNanoseconds() };
+		RETURN_IF_FALSE(t.Assert(first >= second, true, "Wait duration is measured in nanoseconds"));
+		waits.Record(start);
+		RETURN_IF_FALSE(t.Assert(waits.GetCounter(), 2U, "Count both waits"));
+		RETURN_IF_FALSE(t.Assert(waits.GetNanoseconds() >= first + second, true, "Wait durations accumulate"));
+	}
+
+	// 13. Deliver events synchronously. The reader must still process rotation in queue order.
+	{
+		TestLogger logger;
+		int data{};
+		const Timer::Event unrelated{ [](int*) {}, &data };
+		RETURN_IF_FALSE(t.Assert(logger.Start("Rotation", path), true, "Start a file logger for rotation"));
+		logger.Write<Log::TO_BUFFER>(Log::Level::Info, "rotate", "before rotation");
+		// Friend access to simulate an unrelated event and the daily callback without arming a timer.
+		logger.HandleEvent(unrelated);
+		logger.HandleEvent(logger.m_timerToSeparate);
+		logger.Write<Log::TO_BUFFER>(Log::Level::Info, "rotate", "after rotation");
+		logger.Stop();
+
+		std::vector<std::string> files;
+		RETURN_IF_FALSE(t.Assert(IO::List<IO::FileType::Regular>(files, path.c_str()), true, "List rotated files"));
+		std::erase_if(files, [](const auto& file) { return !file.starts_with("Rotation_"); });
+		RETURN_IF_FALSE(t.Assert(files.size(), 2U, "Only the daily event creates another file"));
+		auto before{ readFile(files.front()) };
+		auto after{ readFile(files.back()) };
+		if (after.contains("before rotation")) {
+			before.swap(after);
+		}
+		RETURN_IF_FALSE(t.Assert(before.contains("before rotation"), true, "Keep earlier records in the first file"));
+		RETURN_IF_FALSE(t.Assert(before.contains("Unknown timer event with id"), true, "Warn for an unrelated event"));
+		RETURN_IF_FALSE(t.Assert(before.ends_with("Rotating log file.\n"), true, "The marker ends the first file"));
+		RETURN_IF_FALSE(t.Assert(after.contains("after rotation"), true, "Write later records to the new file"));
+		RETURN_IF_FALSE(t.Assert(after.contains("Logger is stopped"), true, "Close the new file on shutdown"));
+
+		std::stringbuf console;
+		auto* const previous{ std::cout.rdbuf(&console) };
+		// Friend access to deliver late notifications after shutdown.
+		logger.HandleEvent(logger.m_timerToSeparate);
+		logger.HandleEvent(unrelated);
+		std::cout.rdbuf(previous);
+		RETURN_IF_FALSE(t.Assert(console.view().contains("logger is not running"), true, "Reject a late rotation"));
+		RETURN_IF_FALSE(t.Assert(console.view().contains("Unknown timer event with id"), true, "Warn after shutdown"));
 	}
 
 	return t.Passed<bool>();
