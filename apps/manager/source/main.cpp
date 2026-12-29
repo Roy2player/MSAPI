@@ -16,19 +16,19 @@
  * Required Notice: MSAPI, copyright © 2021–2026 Maksim Andreevich Leonov, msapi.info@mail.ru
  */
 
+#include "../../../library/source/server/signalHandler.inl"
 #include "manager.h"
 #include <iostream>
-#include <sys/prctl.h>
-#include <sys/resource.h>
-
-MSAPI_APPLICATION_SIGNAL_HANDLER
-
-void CheckVforkedApps([[maybe_unused]] const int signal) { static_cast<Manager*>(app)->CheckVforkedApps(); }
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[])
 {
-	MSAPI_APPLICATION_SIGNAL_ACTION
-	signal(SIGCHLD, CheckVforkedApps);
+	MSAPI::SignalHandler signals;
+	sigset_t childSignalMask{};
+	if (const auto error{ signals.Block(/*watchChildren=*/true, childSignalMask) }; error != 0) [[unlikely]] {
+		MSAPI::Log::logger.WriteToConsole(
+			std::format("Failed to block signals. Error №{}: {}", error, std::strerror(error)));
+		return 1;
+	}
 
 	std::string path;
 	path.resize(512);
@@ -60,12 +60,25 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[])
 		return 1;
 	}
 
-	Manager manager;
-	app = &manager;
+	Manager manager{ childSignalMask };
 	manager.SetName("MSAPI Manager");
 	manager.HandleModifyRequest({ { 1000003, size_t{ 99999 } } });
 	manager.HandleRunRequest();
-	manager.Start(INADDR_ANY, 1134);
 
-	return 0;
+	if (!signals.Start([&manager](const int32_t signal) {
+			if (signal == SIGCHLD) {
+				manager.CheckChildProcesses();
+				return;
+			}
+
+			manager.HandleDeleteRequest();
+		})) [[unlikely]] {
+		return 1;
+	}
+
+	manager.Start(INADDR_ANY, /*port=*/1134);
+
+	// The protocol can also stop the server. Join the waiter before destroying the manager in either case.
+	signals.Stop();
+	return manager.IsDeleted() ? 0 : 1;
 }

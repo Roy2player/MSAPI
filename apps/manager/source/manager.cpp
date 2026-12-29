@@ -19,15 +19,17 @@
 #include "manager.h"
 #include "../../../library/source/help/io.inl"
 #include <algorithm>
+#include <spawn.h>
 #include <sys/wait.h>
 
 /*---------------------------------------------------------------------------------
 Manager
 ---------------------------------------------------------------------------------*/
 
-Manager::Manager()
+Manager::Manager(const sigset_t& childSignalMask)
 	: MSAPI::Protocol::HTTP::IHandler(this)
 	, MSAPI::Protocol::WebSocket::IHandler(this)
+	, m_childSignalMask{ childSignalMask }
 {
 	if (access("/bin/bash", X_OK) != 0) {
 		LOG_ERROR("Can't access to /bin/bash, terminate application");
@@ -218,6 +220,12 @@ void Manager::HandleWebSocket(
 		(void)m_singlesDistributor.Collect(*uid, *event, connectionData, std::move(json));
 		return;
 	case MSAPI::Protocol::WebSocket::Events::Type::Stream:
+		if (*event == MSAPI::Helper::StringHash32Uint("createdApps")) {
+			// Collect takes the snapshot before registering the subscriber. No update may pass between them.
+			const MSAPI::Lock::Atomic::Guard _{ m_createdAppsStreamLock };
+			(void)m_streamsDistributor.Collect(*uid, *event, connectionData, std::move(json));
+			return;
+		}
 		(void)m_streamsDistributor.Collect(*uid, *event, connectionData, std::move(json));
 		return;
 	default:
@@ -856,65 +864,95 @@ uint16_t Manager::CreateApp(const uint64_t hash, const MSAPI::Json& parameters, 
 
 	LOG_DEBUG("Parameters: {}", normalizedParameters);
 
-	const pid_t pid{ vfork() };
-	if (pid < 0) {
-		error = "Can't vfork for app: " + installedAppData->type + ", id: " + _S(hash) + " from "
-			+ installedAppData->bin + ". Error №" + _S(errno) + ": " + std::strerror(errno);
-		LOG_ERROR(error);
-		m_portGenerator.Erase(port);
-		return 0;
-	}
-
-	// Parent process
-	if (pid > 0) {
-		LOG_INFO("App: {}, id: {} created with pid: {}", installedAppData->type, hash, pid);
-		auto createdAppData{ std::make_shared<CreatedAppData>(hash, pid, installedAppData) };
-		{
-			const MSAPI::Lock::AtomicRW::Guard<MSAPI::Lock::WRITE> _{ m_portToCreatedAppLock };
-			m_portToCreatedApp.emplace(port, createdAppData);
+	std::string command{ installedAppData->bin + " '" + normalizedParameters + "'" };
+	pid_t pid{};
+	const auto spawn{ [this, &command, &pid]() noexcept {
+		// Attributes and file actions describe what the child does before it runs bash.
+		// The spawn functions return zero on success or an error number directly.
+		posix_spawnattr_t attributes{};
+		auto result{ posix_spawnattr_init(&attributes) };
+		if (result != 0) [[unlikely]] {
+			return result;
 		}
-		const auto serialize{ [&installedAppData, &createdAppData, port, pid](std::string& data) {
-			data = std::format("{{\"created\":[{{\"type\":\"{}\",\"port\":{},\"pid\":{},\"creation time\":\"{}\"}}]}}",
-				installedAppData->type, port, pid, createdAppData->created.ToString());
-			return true;
-		} };
 
-		(void)m_streamsDistributor.SendData(
-			{ MSAPI::Helper::StringHash32Uint("createdApps"), MSAPI::Protocol::WebSocket::Events::IdentityFilter{} },
-			serialize);
-		return port;
-	}
-
-	// Child process
-	if (pid == 0) {
-		if (setsid() == -1) {
-			perror("setsid");
-			exit(EXIT_FAILURE);
-		}
-		// Close all file descriptors from 3 to maximum open file descriptors. 0 (stdin), 1 (stdout), 2 (stderr)
-		const auto max{ sysconf(_SC_OPEN_MAX) };
-		for (int fd{ 3 }; fd < max; fd++) {
-			if (close(fd) == -1 && errno != EBADF) {
-				// If close() failed for a reason other than the file descriptor not being open
-				perror("close");
-				exit(EXIT_FAILURE);
+		posix_spawn_file_actions_t actions{};
+		result = posix_spawn_file_actions_init(&actions);
+		if (result == 0) {
+			// By default the child inherits this thread's blocked signals, and exec preserves that mask.
+			// Give only the child the mask saved before Manager blocked signals for sigwait().
+			// Even briefly unblocking SIGTERM here could let it terminate Manager instead of waking sigwait().
+			result = posix_spawnattr_setsigmask(&attributes, &m_childSignalMask);
+			if (result == 0) {
+				// SETSIGMASK applies the mask above. SETSID starts a new session and process group so that
+				// Ctrl+C in Manager's terminal does not also send SIGINT to the child.
+				result = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSID);
 			}
+
+			if (result == 0) {
+				// Keep stdin (0), stdout (1) and stderr (2). Close descriptors 3 and above in the child
+				// so it cannot keep Manager's listening socket or log files open after Manager closes them.
+				result = posix_spawn_file_actions_addclosefrom_np(&actions, /*firstDescriptor=*/3);
+			}
+
+			if (result == 0) {
+				char shell[]{ "/bin/bash" };
+				char option[]{ "-c" };
+				// posix_spawn() passes argv to Bash without splitting strings on whitespace.
+				// argv[0] names the program. The separate -c option in argv[1] tells Bash to execute argv[2].
+				// posix_spawn() takes no argument count, so nullptr marks the end of the argument list.
+				char* arguments[]{ shell, option, command.data(), nullptr };
+				// Pass Manager's environment through environ.
+				result = posix_spawn(&pid, shell, &actions, &attributes, arguments, environ);
+			}
+			// Release each setup object only if its initialization succeeded, even when a later step failed.
+			(void)posix_spawn_file_actions_destroy(&actions);
 		}
 
-		if (execl("/bin/bash", "/bin/bash", "-c",
-				std::string{ installedAppData->bin + " '" + normalizedParameters + "'" }.c_str(), nullptr)
-			== -1) {
+		(void)posix_spawnattr_destroy(&attributes);
+		return result;
+	} };
 
-			perror("execl");
-			exit(EXIT_FAILURE);
+	// A child may exit before spawn returns. Publish creation before the reaper can publish deletion.
+	const MSAPI::Lock::Atomic::Guard streamGuard{ m_createdAppsStreamLock };
+	std::shared_ptr<CreatedAppData> createdAppData;
+	{
+		const MSAPI::Lock::AtomicRW::Guard<MSAPI::Lock::WRITE> _{ m_portToCreatedAppLock };
+		if (m_portToCreatedApp.contains(port)) [[unlikely]] {
+			error = std::format("Port {} already belongs to a running app", port);
+			return 0;
+		}
+
+		const auto result{ spawn() };
+		if (result != 0) [[unlikely]] {
+			error = std::format("Cannot start app \"{}\", id: {}. Error №{}: {}", installedAppData->type, hash, result,
+				std::strerror(result));
+			LOG_ERROR(error);
+			m_portGenerator.Erase(port);
+			return 0;
+		}
+
+		createdAppData = std::make_shared<CreatedAppData>(hash, pid, installedAppData);
+		if (!m_portToCreatedApp.emplace(port, createdAppData).second) [[unlikely]] {
+			error = std::format("Cannot register app with pid {} on port {}", pid, port);
+			LOG_ERROR(error);
+			return 0;
 		}
 	}
 
-	// This return statement should never be reached, but it's here to prevent a warning
-	return 0;
+	LOG_INFO("App: {}, id: {} created with pid: {}", installedAppData->type, hash, pid);
+	const auto serialize{ [&installedAppData, &createdAppData, port, pid](std::string& data) {
+		data = std::format("{{\"created\":[{{\"type\":\"{}\",\"port\":{},\"pid\":{},\"creation time\":\"{}\"}}]}}",
+			installedAppData->type, port, pid, createdAppData->created.ToString());
+		return true;
+	} };
+
+	(void)m_streamsDistributor.SendData(
+		{ MSAPI::Helper::StringHash32Uint("createdApps"), MSAPI::Protocol::WebSocket::Events::IdentityFilter{} },
+		serialize);
+	return port;
 }
 
-void Manager::CheckVforkedApps()
+void Manager::CheckChildProcesses()
 {
 	pid_t pid [[indeterminate]];
 	int status [[indeterminate]];
@@ -922,40 +960,42 @@ void Manager::CheckVforkedApps()
 	std::shared_ptr<CreatedAppData> createdAppData;
 
 	while (true) {
+		// Keep deletion ahead of the next creation on the same port, without holding the map lock during I/O.
+		const MSAPI::Lock::Atomic::Guard streamGuard{ m_createdAppsStreamLock };
 		pid = waitpid(-1, &status, WNOHANG);
 		if (pid == 0) {
 			return;
 		}
 
 		if (pid == -1) {
-			if (errno == ECHILD) {
+			const auto error{ errno };
+			if (error == ECHILD) {
 				return;
 			}
 
-			if (errno == EINTR) {
-				LOG_DEBUG("Waitpid error №{}: {}", errno, std::strerror(errno));
+			if (error == EINTR) {
+				LOG_DEBUG("Waitpid error №{}: {}", error, std::strerror(error));
 				continue;
 			}
 
-			LOG_WARNING("Waitpid error №{}: {}", errno, std::strerror(errno));
+			LOG_WARNING("Waitpid error №{}: {}", error, std::strerror(error));
 			return;
 		}
 
 		{
-			const MSAPI::Lock::AtomicRW::Guard<MSAPI::Lock::READ> _{ m_portToCreatedAppLock };
-			if (std::ranges::none_of(m_portToCreatedApp, [pid, &port, &createdAppData](const auto& data) {
-					if (data.second->pid == pid) {
-						port = data.first;
-						createdAppData = data.second;
-						return true;
-					}
-
-					return false;
-				})) {
-
-				LOG_WARNING("Termination of unrecognized pthread is reserved, pid {}", pid);
+			// Remove the exact child under the same lock as lookup, before its port can be reused.
+			const MSAPI::Lock::AtomicRW::Guard<MSAPI::Lock::WRITE> _{ m_portToCreatedAppLock };
+			const auto it{ std::ranges::find_if(
+				m_portToCreatedApp, [pid](const auto& data) { return data.second->pid == pid; }) };
+			if (it == m_portToCreatedApp.end()) [[unlikely]] {
+				LOG_WARNING("Reaped unregistered child process with PID {}", pid);
 				continue;
 			}
+
+			port = it->first;
+			createdAppData = std::move(it->second);
+			m_portToCreatedApp.erase(it);
+			m_portGenerator.Erase(port);
 		}
 
 		if (WIFEXITED(status)) {
@@ -965,12 +1005,6 @@ void Manager::CheckVforkedApps()
 		else {
 			LOG_INFO("App: {}, port: {} with pid: {} is terminated", createdAppData->appData->type, port,
 				createdAppData->pid);
-		}
-
-		{
-			const MSAPI::Lock::AtomicRW::Guard<MSAPI::Lock::WRITE> _{ m_portToCreatedAppLock };
-			m_portToCreatedApp.erase(port);
-			m_portGenerator.Erase(port);
 		}
 
 		const auto serialize{ [port](std::string& data) {

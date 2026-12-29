@@ -17,6 +17,7 @@ UNIT_TESTS := \
     tests/unit/persistence/build/UnitTestPersistence \
     tests/unit/test/build/UnitTestTest \
     tests/unit/lock/build/UnitTestLock \
+    tests/unit/signalHandler/build/UnitTestSignalHandler \
     tests/unit/server/build/UnitTestServer \
     tests/unit/connection/build/UnitTestConnection \
     tests/unit/http/build/UnitTestHttp \

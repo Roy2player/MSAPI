@@ -37,6 +37,9 @@ Declarations
  * @tparam T Application class.
  *
  * @todo Exclude port generator to separate utility class.
+ * @todo When reworking the Server lifecycle, ensure the worker finishes accessing the daemon before
+ * Daemon::Start() reports a failed launch. Server::Start() can increment m_stoppedStateCount while
+ * StartingRequest() still holds m_pthreadLock, allowing Create() to destroy the lock before the worker releases it.
  */
 template <typename T> class Daemon {
 private:
@@ -128,7 +131,9 @@ public:
 	template <typename... Args> FORCE_INLINE explicit Daemon(Args&&... args);
 
 	/**************************
-	 * @brief Destroy the Daemon for T and remove port from used ports.
+	 * @brief Stops the server and waits for its connection threads before destroying the application.
+	 *
+	 * @locking Takes m_pthreadLock after Stop() to wait for Server::Start() to return.
 	 *
 	 * @test Yes.
 	 */
@@ -242,6 +247,11 @@ template <typename T> FORCE_INLINE Daemon<T>::~Daemon()
 	if (m_isRan) {
 		m_application.HandlePauseRequest();
 		m_application.Server::Stop();
+
+		{
+			// Guarantee the Start returns.
+			const Lock::Atomic::Guard _{ m_pthreadLock };
+		}
 		PORTS.erase(m_appData.GetPort());
 	}
 }

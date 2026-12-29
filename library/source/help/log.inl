@@ -1032,6 +1032,7 @@ inline constexpr bool DIRECTLY{};
  * destinations: file and console. In file logging can be separated by days.
  *
  * @attention
+ * - Logging is not async-signal-safe. Use SignalHandler to dispatch signals on a dedicated thread.
  * - Constructing the logger disables synchronization between C and C++ I/O buffers.
  * - By default logging to file is enabled and logging to console is disabled, the default logging level is Warning,
  * separate days is disabled.
@@ -1085,10 +1086,6 @@ inline constexpr bool DIRECTLY{};
  * @tparam FileBufferSize Size of the file stream buffer in bytes.
  *
  * @concurrency Yes.
- *
- * @todo Move work that can log, including HandleDeleteRequest(), out of asynchronous signal handlers.
- * If a signal interrupts the reader while the ring is full, a nested write can block the only thread that can
- * free a slot.
  */
 template <uint64_t BuffersCount, uint64_t BufferSize, uint64_t BufferAlign, uint64_t FileBufferSize>
 	requires(FileBufferSize > 0)

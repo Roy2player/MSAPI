@@ -120,11 +120,11 @@ FORCE_INLINE [[nodiscard]] bool Application();
  * application callbacks will be called.
  * @brief Running state - application is working.
  *
- * @brief UNIX signals handling can be realized by macros MSAPI_APPLICATION_SIGNAL_HANDLER before main function,
- * MSAPI_APPLICATION_SIGNAL_ACTION inside and assign server pointer to app variable which is defined inside
- * MSAPI_APPLICATION_SIGNAL_HANDLER. Signal handler calls HandleDeleteRequest before default action. Defined for: SIGHUP
- * (1), SIGINT (2), SIGQUIT (3), SIGILL (4), SIGABRT (6), SIGFPE (8), SIGUSR1 (10), SIGSEGV (11), SIGUSR2 (12), SIGPIPE
- * (13), SIGALRM (14), SIGTERM (15), SIGVTALRM (26), SIGPROF (27).
+ * @note Applications that handle termination signals block them with SignalHandler::Block() before creating
+ * threads. After application initialization, the signal thread can call HandleDeleteRequest() even before
+ * Server::Start() begins listening.
+ *
+ * @see SignalHandler, Server::Start.
  */
 class Application {
 public:
@@ -782,96 +782,6 @@ protected:
 		return;                                                                                                        \
 	}                                                                                                                  \
 	HandlePauseRequest();
-
-/**************************
- * @brief Create signal handler for UNIX signals. Should be placed before a main function.
- *
- * @param app (out) Pointer to application [MSAPI::Application*].
- * @param SignalDelete (out) Signal handler for deleting application [void(*)(int)].
- */
-#define MSAPI_APPLICATION_SIGNAL_HANDLER                                                                               \
-	MSAPI::Application* app;                                                                                           \
-	void SignalDelete([[maybe_unused]] const int signal) { app->HandleDeleteRequest(); }
-
-/**************************
- * @brief Set of actions for UNIX signals handling. Should be placed in the beginning of a main function.
- *
- * @param sa (out) Structure with signal handler [sigaction].
- * @param SignalDelete (in) Signal handler for deleting application [void(*)(int)].
- */
-#define MSAPI_APPLICATION_SIGNAL_ACTION                                                                                \
-	struct sigaction sa;                                                                                               \
-	sa.sa_handler = SignalDelete;                                                                                      \
-	sa.sa_flags = static_cast<int>(SA_RESETHAND);                                                                      \
-	/*                                                                                                                 \
-		SIGKILL and SIGSTOP cannot be caught, blocked, or ignored                                                      \
-	*/                                                                                                                 \
-	/*                                                                                                                 \
-		The SIGABRT signal is sent to a process to tell it to abort, i.e. to terminate. The signal is usually          \
-		initiated by the process itself when it calls abort function of the C Standard Library, but it can be sent to  \
-		the process from outside like any other signal.                                                                \
-	*/                                                                                                                 \
-	sigaction(SIGABRT, &sa, nullptr);                                                                                  \
-	/*                                                                                                                 \
-		The SIGALRM, SIGVTALRM and SIGPROF signal is sent to a process when the time limit specified in a call to a    \
-		preceding alarm setting function (such as setitimer) elapses. SIGALRM is sent when real or clock time elapses. \
-		SIGVTALRM is sent when CPU time used by the process elapses. SIGPROF is sent when CPU time used by the process \
-		and by the system on behalf of the process elapses.                                                            \
-	*/                                                                                                                 \
-	sigaction(SIGALRM, &sa, nullptr);                                                                                  \
-	sigaction(SIGVTALRM, &sa, nullptr);                                                                                \
-	sigaction(SIGPROF, &sa, nullptr);                                                                                  \
-	/*                                                                                                                 \
-		The SIGFPE signal is sent to a process when it executes an erroneous arithmetic operation, such as division by \
-		zero (the name "FPE", standing for floating-point exception, is a misnomer as the signal covers                \
-		integer-arithmetic errors as well).                                                                            \
-	*/                                                                                                                 \
-	sigaction(SIGFPE, &sa, nullptr);                                                                                   \
-	/*                                                                                                                 \
-		The SIGHUP signal is sent to a process when its controlling terminal is closed. It was originally designed to  \
-		notify the process of a serial line drop (a hangup). In modern systems, this signal usually means that the     \
-		controlling pseudo or virtual terminal has been closed. Many daemons will reload their configuration files     \
-		and reopen their logfiles instead of exiting when receiving this signal. nohup is a command to make a command  \
-		ignore the signal.                                                                                             \
-	*/                                                                                                                 \
-	sigaction(SIGHUP, &sa, nullptr);                                                                                   \
-	/*                                                                                                                 \
-		The SIGILL signal is sent to a process when it attempts to execute an illegal, malformed, unknown, or          \
-		privileged instruction.                                                                                        \
-	*/                                                                                                                 \
-	sigaction(SIGILL, &sa, nullptr);                                                                                   \
-	/*                                                                                                                 \
-		The SIGINT signal is sent to a process by its controlling terminal when a user wishes to interrupt the         \
-		process. This is typically initiated by pressing Ctrl-C, but on some systems, the "delete" character or        \
-		"break" key can be used.                                                                                       \
-	*/                                                                                                                 \
-	sigaction(SIGINT, &sa, nullptr);                                                                                   \
-	/*                                                                                                                 \
-		The SIGPIPE signal is sent to a process when it attempts to write to a pipe without a process connected to the \
-		other end.                                                                                                     \
-	*/                                                                                                                 \
-	sigaction(SIGPIPE, &sa, nullptr);                                                                                  \
-	/*                                                                                                                 \
-		The SIGQUIT signal is sent to a process by its controlling terminal when the user requests that the process    \
-		quit and perform a core dump.                                                                                  \
-	*/                                                                                                                 \
-	sigaction(SIGQUIT, &sa, nullptr);                                                                                  \
-	/*                                                                                                                 \
-		The SIGSEGV signal is sent to a process when it makes an invalid virtual memory reference, or segmentation     \
-		fault, i.e. when it performs a segmentation violation.                                                         \
-	*/                                                                                                                 \
-	sigaction(SIGSEGV, &sa, nullptr);                                                                                  \
-	/*                                                                                                                 \
-		The SIGTERM signal is sent to a process to request its termination. Unlike the SIGKILL signal, it can be       \
-		caught and interpreted or ignored by the process. This allows the process to perform nice termination          \
-		releasing resources and saving state if appropriate. SIGINT is nearly identical to SIGTERM.                    \
-	*/                                                                                                                 \
-	sigaction(SIGTERM, &sa, nullptr);                                                                                  \
-	/*                                                                                                                 \
-		The SIGUSR1 and SIGUSR2 signals are sent to a process to indicate user-defined conditions.                     \
-	*/                                                                                                                 \
-	sigaction(SIGUSR1, &sa, nullptr);                                                                                  \
-	sigaction(SIGUSR2, &sa, nullptr);
 
 /**************************
  * @brief Parse parameters from manager. If required parameters are invalid or absent, error will be printed in cerr and

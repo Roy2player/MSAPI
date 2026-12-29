@@ -71,6 +71,7 @@ Connect(server, /*enableTLS=*/true, /*autoReconnect=*/false, /*timeoutSec=*/30);
 
 ### Body
 
+- Member functions should access their class's own fields directly instead of calling its getters. For example, use `m_state.load(std::memory_order_acquire)` in place of `GetState()`.
 - Branches that are likely or unlikely to be taken should use `[[likely]]` or `[[unlikely]]`, respectively.
 - Variables that are not used in the function body must use `[[maybe_unused]]`.
 - Local variables that can be uninitialized at the point of declaration must use `[[indeterminate]]`.

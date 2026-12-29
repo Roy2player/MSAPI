@@ -280,6 +280,7 @@ private:
 
 	mutable Lock::AtomicRW m_closingConnectionsLock;
 	mutable Lock::Atomic m_serverAcceptingLoop;
+	mutable Lock::Atomic m_stopLock;
 	mutable Lock::AtomicRW m_alivePthreadsRWLock;
 
 	SString<16> m_listenIp;
@@ -290,11 +291,13 @@ private:
 	uint64_t m_recvBufferSizeLimit{ 1024 * 1024 * 10 /* 10 megabytes */ }; // TODO: Atomic
 	uint32_t m_secondsBetweenTryToConnect{ 1 }; // TODO: Atomic
 	int32_t m_listeningSocket{ -1 };
+	mutable Lock::Atomic m_listeningSocketLock;
 	sockaddr_in m_addr{ 0, 0, 0, 0 };
 	std::atomic<int32_t> m_connectionIdGenerator{};
 	uint16_t m_listenPort{}; // TODO: Atomic
 	std::atomic<uint64_t> m_stoppedStateCount{};
 	std::atomic<State> m_state{ State::Stopped };
+	std::atomic<bool> m_isDeleted{};
 	// TODO: remove when application parameters will be atomic values
 	State m_stateTmp{ State::Stopped };
 	PthreadAttributes m_pthreadAttributes;
@@ -313,7 +316,8 @@ public:
 	 * @brief Destroy the Server object, call Stop(), ensure main accepting loop and all recv loop pthreads are
 	 * finished.
 	 *
-	 * @locking Lock m_serverAcceptingLoop, write lock m_closingConnectionsLock and m_alivePthreadsRWLock inside.
+	 * @locking Calls Stop(), then locks m_serverAcceptingLoop and takes write locks on m_closingConnectionsLock
+	 * and m_alivePthreadsRWLock.
 	 *
 	 * @test Yes.
 	 */
@@ -329,24 +333,32 @@ public:
 	FORCE_INLINE void HandlePauseRequest() override;
 	FORCE_INLINE void HandleModifyRequest(
 		const std::map<uint64_t, std::variant<standardTypes>>& parametersUpdate) override;
+
+	/**************************
+	 * @brief Marks the server as deleted, pauses the application and stops the server.
+	 *
+	 * @note Only the first request runs the pause callback. Deletion prevents future starts of this instance.
+	 *
+	 * @locking See Stop().
+	 *
+	 * @test Yes.
+	 */
 	FORCE_INLINE void HandleDeleteRequest() override;
 
 	/**************************
-	 * @brief Blocking start the main accepting loop to listen income connections. Set state as running. Send hello to
-	 * all connections. Wait for all pthreads to be finished on interruption, increase stopped state counter and set
-	 * state to Stopped.
+	 * @brief Listens for incoming connections until Stop() interrupts the accepting loop, then waits for connection
+	 * threads to finish.
 	 *
-	 * @attention Interrupted when the server enters the Stopping state or socket initialization fails. Startup errors
-	 * leave the server restartable.
+	 * @note A delete request before startup skips socket creation. Start() checks for deletion again after
+	 * publishing Running so an earlier Stop() cannot go unnoticed. Ordinary stops and startup failures allow restart.
+	 * The server retries accept after 100ms on EMFILE or ENFILE.
 	 *
-	 * @note If the server encounters too many open files (EMFILE or ENFILE), it will log a warning and retry after
-	 * 100ms.
+	 * @param ip Address to listen on.
+	 * @param port Port to listen on.
 	 *
-	 * @locking Holds lock on m_serverAcceptingLoop, read lock on m_idToConnectionDataRWLock on hello sending and write
-	 * lock m_alivePthreadsRWLock on interruption.
-	 *
-	 * @param ip Address to listen.
-	 * @param port Port to listen.
+	 * @locking Holds m_serverAcceptingLoop. Takes m_stopLock when publishing Running and after the loop,
+	 * reads m_idToConnectionDataRWLock for greetings and holds m_listeningSocketLock during the loop.
+	 * On deletion, calls Stop(). Finally takes m_alivePthreadsRWLock for writing.
 	 *
 	 * @test Yes.
 	 *
@@ -355,17 +367,26 @@ public:
 	FORCE_INLINE void Start(uint32_t ip, uint16_t port) noexcept;
 
 	/**************************
-	 * @brief Close connections, which finishes recv loops of child pthreads, and clear containers. If was in running
-	 * state - set state to Stopping and close main listening socket which is an interrupt condition for main accepting
-	 * loop. Child pthreads are not canceled, they exit by themselves after their recv loops are finished.
+	 * @brief Shuts down the listening socket to interrupt accept, closes it once the loop releases it and
+	 * closes the active connections.
 	 *
-	 * @attention This function does not wait for pthreads to be finished as it can be called inside one.
+	 * @note Connection threads can call Stop(). Only Start() waits for them to finish.
 	 *
-	 * @locking Write lock m_closingConnectionsLock and read lock m_idToConnectionDataRWLock.
+	 * @locking Holds m_stopLock. Takes m_listeningSocketLock to close the listener, then takes
+	 * m_closingConnectionsLock for writing and reads m_idToConnectionDataRWLock.
 	 *
 	 * @test Yes.
 	 */
 	FORCE_INLINE void Stop() noexcept;
+
+	/**************************
+	 * @locking Is not required.
+	 *
+	 * @return True once the server receives a delete request, including while shutdown is in progress.
+	 *
+	 * @test Yes.
+	 */
+	FORCE_INLINE [[nodiscard]] bool IsDeleted() const noexcept;
 
 	/**************************
 	 * @locking Is not required.
@@ -874,6 +895,11 @@ FORCE_INLINE void Server::HandleModifyRequest(const std::map<uint64_t, std::vari
 
 FORCE_INLINE void Server::HandleDeleteRequest()
 {
+	// A protocol request and a termination signal can arrive together. Only one may run the pause callbacks.
+	if (m_isDeleted.exchange(true, std::memory_order_acq_rel)) [[unlikely]] {
+		return;
+	}
+
 	HandlePauseRequest();
 	Stop();
 }
@@ -885,6 +911,11 @@ FORCE_INLINE void Server::Start(const uint32_t ip, const uint16_t port) noexcept
 	auto state{ m_state.load(std::memory_order_acquire) };
 	if (state != State::Stopped) [[unlikely]] {
 		LOG_DEBUG("Server is not in stopped state and cannot be started, current state: {}", EnumToString(state));
+		return;
+	}
+
+	if (m_isDeleted.load(std::memory_order_acquire)) [[unlikely]] {
+		m_stoppedStateCount.fetch_add(1, std::memory_order_relaxed);
 		return;
 	}
 
@@ -939,10 +970,19 @@ FORCE_INLINE void Server::Start(const uint32_t ip, const uint16_t port) noexcept
 	}
 
 	LOG_INFO("Successfully server start");
-	m_state.store(State::Running, std::memory_order_release);
-	m_stateTmp = State::Running;
-
 	{
+		// If Stop() saw Stopped, this lock makes its preceding delete request visible to the second check.
+		// Otherwise Stop() sees Running and interrupts accept itself.
+		const Lock::Atomic::Guard _{ m_stopLock };
+		m_stateTmp = State::Running;
+		m_state.store(State::Running, std::memory_order_release);
+	}
+
+	if (m_isDeleted.load(std::memory_order_acquire)) [[unlikely]] {
+		// Read/Write lock inside.
+		Stop();
+	}
+	else {
 		const Lock::AtomicRW::Guard<Lock::READ> _{ m_idToConnectionDataRWLock };
 		for (const auto& [id, data] : m_idToConnectionData) {
 			Protocol::Standard::SendActionHello(data->GetConnection());
@@ -951,18 +991,16 @@ FORCE_INLINE void Server::Start(const uint32_t ip, const uint16_t port) noexcept
 
 	sockaddr_in clientAddr{ 0, 0, 0, 0 };
 	SString<16> clientIp;
-	while (true) {
+
+	// Keep the descriptor alive even if shutdown occurs just before the accept syscall.
+	for (const Lock::Atomic::Guard _{ m_listeningSocketLock };
+		 (state = m_state.load(std::memory_order_acquire)) == State::Running;) {
+
 		auto newConnection{ Accept(m_listeningSocket, &clientAddr) };
-		state = m_state.load(std::memory_order_acquire);
 
-		// Not handed over connection is closed by its destructor
-		if (state == State::Stopping) [[unlikely]] {
+		// A connection accepted during shutdown closes when its owner leaves the loop.
+		if ((state = m_state.load(std::memory_order_acquire)) != State::Running) [[unlikely]] {
 			break;
-		}
-
-		if (state != State::Running) [[unlikely]] {
-			LOG_DEBUG("Server state: {}, continue to accept new connections", EnumToString(state));
-			continue;
 		}
 
 		if (newConnection == nullptr) [[unlikely]] {
@@ -979,9 +1017,14 @@ FORCE_INLINE void Server::Start(const uint32_t ip, const uint16_t port) noexcept
 			std::move(newConnection), std::move(clientIp), ip, port, /*doReconnection=*/false);
 	}
 
-	m_listenIp.Clear();
-	m_listenIpStr = "";
-	m_listenPort = 0;
+	// Wait for Stop() to finish closing connections before clearing the listener parameters.
+	{
+		const Lock::Atomic::Guard _{ m_stopLock };
+		m_listenIp.Clear();
+		m_listenIpStr = "";
+		m_listenPort = 0;
+	}
+
 	LOG_DEBUG("Server state is Stopping, wait for pthreads to be finished");
 	const MSAPI::Lock::AtomicRW::Guard<MSAPI::Lock::WRITE> _{ m_alivePthreadsRWLock };
 	LOG_DEBUG("All pthreads are finished, server is stopped");
@@ -992,7 +1035,8 @@ FORCE_INLINE void Server::Start(const uint32_t ip, const uint16_t port) noexcept
 
 FORCE_INLINE void Server::Stop() noexcept
 {
-	auto state{ m_state.load(std::memory_order_acquire) };
+	const Lock::Atomic::Guard _{ m_stopLock };
+	const auto state{ m_state.load(std::memory_order_acquire) };
 	if (state != State::Running) [[unlikely]] {
 		LOG_DEBUG("Server is not running, current state: {}", EnumToString(state));
 		// To interrupt OpenConnectionImpl as it can be called on Stopped server state
@@ -1010,6 +1054,9 @@ FORCE_INLINE void Server::Stop() noexcept
 			const auto error{ errno };
 			LOG_ERROR("Listen socket shutdown is failed. Error №{}: {}", error, std::strerror(error));
 		}
+
+		// shutdown wakes accept. Closing earlier could let accept use a recycled descriptor.
+		const Lock::Atomic::Guard _{ m_listeningSocketLock };
 		if (close(m_listeningSocket) == -1) [[unlikely]] {
 			const auto error{ errno };
 			LOG_ERROR("Listen socket close is failed. Error №{}: {}", error, std::strerror(error));
@@ -1035,6 +1082,11 @@ FORCE_INLINE void Server::Stop() noexcept
 	}
 
 	LOG_INFO("Connections are closed");
+}
+
+FORCE_INLINE [[nodiscard]] bool Server::IsDeleted() const noexcept
+{
+	return m_isDeleted.load(std::memory_order_acquire);
 }
 
 FORCE_INLINE [[nodiscard]] Server::State Server::GetState() const noexcept
@@ -1269,6 +1321,10 @@ FORCE_INLINE [[nodiscard]] std::shared_ptr<Connection::Data> Server::CreatePthre
 	}
 
 	const MSAPI::Lock::AtomicRW::Guard<Lock::READ> _{ m_closingConnectionsLock };
+	// Shutdown may have drained the registry between accept/connect and acquiring the read lock.
+	if (m_state.load(std::memory_order_acquire) == State::Stopping) [[unlikely]] {
+		return {};
+	}
 
 	const auto id{ connection->GetId() };
 
