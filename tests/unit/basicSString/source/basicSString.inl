@@ -138,6 +138,7 @@ FORCE_INLINE [[nodiscard]] bool BasicSString()
 			value = sstring41.Get();
 			RETURN_IF_FALSE(t.Assert(sstring41.GetSize(), 0, "Size is expected"));
 			RETURN_IF_FALSE(t.Assert(value.size(), 0, "Size of value is expected"));
+			RETURN_IF_FALSE(t.Assert(value.data() == bufferPtr, true, "Empty view points to the string buffer"));
 
 			// 2.3. Check size reflection on zero copy
 			RETURN_IF_FALSE(t.Assert(sstring41.Copy(source.data(), 0), true, "Copy is sucsseed"));

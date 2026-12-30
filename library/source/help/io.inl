@@ -31,6 +31,7 @@
 #include <sys/sendfile.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 
 namespace MSAPI {
 
@@ -825,9 +826,10 @@ FORCE_INLINE [[nodiscard]] bool SaveBinaries(Iterator begin, const Sentinel end,
 	uint64_t savedItems{};
 	uint64_t totalItems{};
 	for (; begin != end; ++begin) {
-		const auto& item{ *begin };
+		// Materialize computed values while keeping references to stored records.
+		decltype(auto) item{ *begin };
 		++totalItems;
-		if (SaveBinary<APPEND, Mode, MULTIPLE>(item, file)) {
+		if (SaveBinary<APPEND, Mode, MULTIPLE>(std::as_const(item), file)) {
 			++savedItems;
 		}
 	}

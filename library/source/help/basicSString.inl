@@ -20,8 +20,10 @@
 #define MSAPI_BASIC_SSTRING_INL
 
 #include "log.inl"
+#include <algorithm>
 #include <cstring>
 #include <limits>
+#include <span>
 
 namespace MSAPI {
 
@@ -378,17 +380,16 @@ template <typename Type, size_t Capacity>
 FORCE_INLINE [[nodiscard]] bool BasicSString<Type, Capacity>::Concatenate(
 	const Type* const source, const size_t size) noexcept
 {
-	// Compared with remaining space to avoid overflow of resulting size
-	if (const auto available{ Capacity - m_size }; size > available) [[unlikely]] {
+	// Limit the copy before adding to m_size to avoid overflow.
+	const auto copySize{ std::min(size, Capacity - m_size) };
+	const bool isTruncated{ copySize != size };
+	if (isTruncated) [[unlikely]] {
 		LOG_WARNING("Is truncated because capacity: {} < requested resulting size: {} + {}", Capacity, m_size, size);
-		(void)memcpy(m_buffer.data() + m_size, source, available * sizeof(Type));
-		m_size = Capacity;
-		return false;
 	}
 
-	(void)memcpy(m_buffer.data() + m_size, source, size * sizeof(Type));
-	m_size += size;
-	return true;
+	(void)memcpy(m_buffer.data() + m_size, source, copySize * sizeof(Type));
+	m_size += copySize;
+	return !isTruncated;
 }
 
 template <typename Type, size_t Capacity>
@@ -453,7 +454,8 @@ template <typename Type, size_t Capacity>
 	requires BasicSStringConcept<Type, Capacity>
 FORCE_INLINE [[nodiscard]] std::basic_string_view<Type> BasicSString<Type, Capacity>::Get() const noexcept
 {
-	return { m_buffer.data(), m_size };
+	// Keep empty views attached to the buffer without initializing unused characters.
+	return std::basic_string_view<Type>{ std::span{ m_buffer }.first(m_size) };
 }
 
 template <typename Type, size_t Capacity>
