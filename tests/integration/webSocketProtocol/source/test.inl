@@ -849,8 +849,8 @@ FORCE_INLINE [[nodiscard]] bool WebSocketProtocol()
 
 			std::shared_ptr<std::vector<uint8_t>> closeResponse;
 			std::shared_ptr<MSAPI::Lock::Atomic> closeResponseLock;
-			int8_t responseHeaderSize [[indeterminate]];
-			uint64_t responseSize [[indeterminate]];
+			int8_t responseHeaderSize{};
+			uint64_t responseSize{};
 			// Close message is not provided via callback
 			if (opcode == MSAPI::Protocol::WebSocket::Data::Opcode::Close) {
 				responseHeaderSize = MSAPI::Protocol::WebSocket::Data::GetExpectedHeaderSize(
