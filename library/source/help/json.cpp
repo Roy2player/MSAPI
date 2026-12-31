@@ -17,7 +17,7 @@
  */
 
 #include "json.h"
-#include "helper.h"
+#include "helper.inl"
 #include <charconv>
 #include <cmath>
 #include <iomanip>

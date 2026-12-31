@@ -167,11 +167,12 @@ FORCE_INLINE void ServerObserver::UnregisterConnectionFromIp(const uint64_t id, 
 FORCE_INLINE [[nodiscard]] std::optional<uint64_t> ServerObserver::GetConnectionsCountFromIp(
 	const std::string_view ip) const noexcept
 {
+	const auto ipHash{ MSAPI::Helper::StringHash64Uint(ip) };
 	std::shared_ptr<IpLimits> ipLimits;
 	{
 		// Friend access
 		const Lock::AtomicRW::Guard<Lock::READ> _{ m_server.m_ipToLimitsRWLock };
-		const auto it{ m_server.m_ipToLimits.find(std::hash<std::string_view>{}(ip)) };
+		const auto it{ m_server.m_ipToLimits.find(ipHash) };
 		if (it == m_server.m_ipToLimits.end()) {
 			return {};
 		}

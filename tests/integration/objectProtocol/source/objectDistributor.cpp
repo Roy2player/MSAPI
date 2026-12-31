@@ -40,14 +40,14 @@ void ObjectDistributor::HandleBuffer(MSAPI::RecvBuffer& recvBuffer)
 		const void* object;
 		MSAPI::Protocol::Object::Data::GetPointerToObjectInBuffer(&object, recvBuffer.GetData());
 
-		if (data.GetObjectHash() == typeid(MSAPI::Protocol::Object::StreamStateResponse).hash_code()) {
+		if (data.GetObjectHash() == MSAPI::TypeSignature<MSAPI::Protocol::Object::StreamStateResponse>::GetHash()) {
 			Distributor::StreamExternalAction(data.GetStreamId(), recvBuffer.GetConnectionId(),
 				reinterpret_cast<const MSAPI::Protocol::Object::StreamStateResponse*>(object));
 			return;
 		}
 
-		if (data.GetObjectHash() == typeid(MSAPI::Protocol::Object::Filter<FilterStructure>).hash_code()
-			|| data.GetObjectHash() == typeid(FilterStructure).hash_code()) {
+		if (data.GetObjectHash() == MSAPI::TypeSignature<MSAPI::Protocol::Object::Filter<FilterStructure>>::GetHash()
+			|| data.GetObjectHash() == MSAPI::TypeSignature<FilterStructure>::GetHash()) {
 
 			Distributor::Collect<FilterStructure>(recvBuffer.GetConnectionData(), data, object);
 			return;
@@ -89,11 +89,11 @@ void ObjectDistributor::HandleNewStreamOpened(
 	{
 		const MSAPI::Lock::AtomicRW::Guard<MSAPI::Lock::WRITE> _{ m_distributionLock };
 
-		if (typeid(InstrumentStructure).hash_code() == streamObjectHash) {
+		if (MSAPI::TypeSignature<InstrumentStructure>::GetHash() == streamObjectHash) {
 			(void)Distributor::SendObjectsToStream(streamData, m_instruments, m_predicateForInstrument);
 			return;
 		}
-		if (typeid(OrderStructure).hash_code() == streamObjectHash) {
+		if (MSAPI::TypeSignature<OrderStructure>::GetHash() == streamObjectHash) {
 			(void)Distributor::SendObjectsToStream(streamData, m_orders, m_predicateForOrder);
 			return;
 		}

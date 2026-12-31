@@ -138,10 +138,9 @@ public:
 	FORCE_INLINE void SetToProcessSize(uint64_t toProcessSize);
 
 	/**************************
-	 * @brief Set the data type. Is used to identify if buffer contains specific protocol.
-	 * typeid(message_type).hash_code() can be used.
+	 * @brief Identifies the protocol used to interpret subsequent data in the buffer.
 	 *
-	 * @param dataType Data type.
+	 * @param dataType Protocol identifier such as MSAPI::TypeSignature<MessageT>::GetHash().
 	 *
 	 * @todo Add tests coverage.
 	 */

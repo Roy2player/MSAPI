@@ -34,7 +34,7 @@
 #ifndef MSAPI_AUTHORIZATION_INL
 #define MSAPI_AUTHORIZATION_INL
 
-#include "../help/helper.h"
+#include "../help/helper.inl"
 #include "../help/io.inl"
 #include "../help/lock.inl"
 #include "../help/log.inl"
@@ -967,8 +967,9 @@ template <Accountable A, Gradable G> FORCE_INLINE [[nodiscard]] bool Module<A, G
 				continue;
 			}
 
-			m_loginHashToAccountData.emplace(std::hash<std::string_view>{}(object.GetLogin()),
-				std::make_shared<AccountData>(std::move(object), std::move(accountFilePath)));
+			const auto loginHash{ Helper::StringHash64Uint(object.GetLogin()) };
+			m_loginHashToAccountData.emplace(
+				loginHash, std::make_shared<AccountData>(std::move(object), std::move(accountFilePath)));
 		}
 
 		LOG_DEBUG("Loaded {} accounts from file: {}", m_loginHashToAccountData.size(), m_dataPath);
@@ -1073,7 +1074,7 @@ FORCE_INLINE [[nodiscard]] bool Module<A, G>::RegisterAccount(
 		return false;
 	}
 
-	const auto loginHash{ std::hash<std::string_view>{}(login) };
+	const auto loginHash{ Helper::StringHash64Uint(login) };
 	typename std::unordered_map<uint64_t, std::shared_ptr<AccountData>>::iterator loginHashToDataIt;
 	{
 		const Lock::AtomicRW::Guard<Lock::WRITE> _{ m_loginHashToAccountDataLock };
@@ -1112,7 +1113,7 @@ FORCE_INLINE [[nodiscard]] bool Module<A, G>::RegisterAccount(
 
 template <Accountable A, Gradable G> FORCE_INLINE void Module<A, G>::DeleteAccount(const std::string_view login)
 {
-	const auto loginHash{ std::hash<std::string_view>{}(login) };
+	const auto loginHash{ Helper::StringHash64Uint(login) };
 	std::shared_ptr<AccountData> accountData;
 	{
 		const Lock::AtomicRW::Guard<Lock::WRITE> _{ m_loginHashToAccountDataLock };
@@ -1157,8 +1158,8 @@ FORCE_INLINE [[nodiscard]] bool Module<A, G>::ModifyAccountLogin(
 		return false;
 	}
 
-	const auto oldLoginHash{ std::hash<std::string_view>{}(oldLogin) };
-	const auto newLoginHash{ std::hash<std::string_view>{}(newLogin) };
+	const auto oldLoginHash{ Helper::StringHash64Uint(oldLogin) };
+	const auto newLoginHash{ Helper::StringHash64Uint(newLogin) };
 	std::shared_ptr<AccountData> accountData;
 	{
 		const Lock::AtomicRW::Guard<Lock::WRITE> _{ m_loginHashToAccountDataLock };
@@ -1219,7 +1220,7 @@ template <Accountable A, Gradable G>
 FORCE_INLINE [[nodiscard]] bool Module<A, G>::ModifyAccountPassword(
 	const std::string_view login, const std::string_view newPassword, std::string& error)
 {
-	const auto loginHash{ std::hash<std::string_view>{}(login) };
+	const auto loginHash{ Helper::StringHash64Uint(login) };
 	std::shared_ptr<AccountData> accountData;
 	{
 		const Lock::AtomicRW::Guard<Lock::READ> _{ m_loginHashToAccountDataLock };
@@ -1271,7 +1272,7 @@ FORCE_INLINE [[nodiscard]] bool Module<A, G>::ModifyAccountPassword(
 template <Accountable A, Gradable G>
 FORCE_INLINE [[nodiscard]] bool Module<A, G>::ModifyAccountGrade(const std::string_view login, const G newGrade)
 {
-	const auto loginHash{ std::hash<std::string_view>{}(login) };
+	const auto loginHash{ Helper::StringHash64Uint(login) };
 	std::shared_ptr<AccountData> accountData;
 	{
 		const Lock::AtomicRW::Guard<Lock::READ> _{ m_loginHashToAccountDataLock };
@@ -1309,7 +1310,7 @@ template <Accountable A, Gradable G>
 FORCE_INLINE [[nodiscard]] bool Module<A, G>::SetAccountActivatedState(
 	const std::string_view login, const bool isActivated)
 {
-	const auto loginHash{ std::hash<std::string_view>{}(login) };
+	const auto loginHash{ Helper::StringHash64Uint(login) };
 	std::shared_ptr<AccountData> accountData;
 	{
 		const Lock::AtomicRW::Guard<Lock::READ> _{ m_loginHashToAccountDataLock };
@@ -1356,7 +1357,7 @@ template <Accountable A, Gradable G>
 FORCE_INLINE [[nodiscard]] bool Module<A, G>::LogonConnection(
 	const uint64_t connectionId, const std::string_view login, const std::string_view password, std::string& error)
 {
-	const auto loginHash{ std::hash<std::string_view>{}(login) };
+	const auto loginHash{ Helper::StringHash64Uint(login) };
 	std::shared_ptr<AccountData> accountData;
 	{
 		const Lock::AtomicRW::Guard<Lock::READ> _{ m_loginHashToAccountDataLock };
@@ -1476,7 +1477,7 @@ template <Accountable A, Gradable G>
 FORCE_INLINE [[nodiscard]] bool Module<A, G>::BlockAccountTill(const std::string_view login, const Timer blockedTill)
 {
 	const auto now{ Timer{} };
-	const auto loginHash{ std::hash<std::string_view>{}(login) };
+	const auto loginHash{ Helper::StringHash64Uint(login) };
 	std::shared_ptr<AccountData> accountData;
 	{
 		const Lock::AtomicRW::Guard<Lock::READ> _{ m_loginHashToAccountDataLock };

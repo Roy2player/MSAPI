@@ -71,6 +71,7 @@
 
 #include "../../../../library/source/help/basicSString.inl"
 #include "../../../../library/source/test/test.inl"
+#include <bit>
 
 namespace MSAPI {
 
@@ -523,10 +524,13 @@ FORCE_INLINE [[nodiscard]] bool BasicSString()
 		// 10. Hash
 		{
 			MSAPI::BasicSString<Type, 41> hashedString;
-			RETURN_IF_FALSE(t.Assert(hashedString.Copy(source.data(), 31), true, "Copy is success"));
+			RETURN_IF_FALSE(t.Assert(hashedString.Hash(), MSAPI::Helper::StringHash64Uint(""), "Empty string hash"));
 
-			RETURN_IF_FALSE(t.Assert(hashedString.Hash(), std::hash<std::basic_string_view<Type>>{}(hashedString.Get()),
-				"Hash is based on string view"));
+			constexpr std::array<Type, 3> input{ 'a', '\0', 'b' };
+			constexpr auto bytes{ std::bit_cast<std::array<char, sizeof(input)>>(input) };
+			constexpr auto expected{ MSAPI::Helper::StringHash64Uint(std::string_view{ bytes }) };
+			RETURN_IF_FALSE(t.Assert(hashedString.Copy(input.data(), input.size()), true, "Copy succeeds"));
+			RETURN_IF_FALSE(t.Assert(hashedString.Hash(), expected, "Hash includes bytes after an embedded null"));
 		}
 
 		// 11. Different capacity comparison
