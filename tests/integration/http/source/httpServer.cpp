@@ -17,7 +17,7 @@
  */
 
 #include "httpServer.h"
-#include "../../../../library/source/help/helper.h"
+#include "../../../../library/source/help/helper.inl"
 
 HTTPServer::HTTPServer()
 	: MSAPI::Protocol::HTTP::IHandler(this)

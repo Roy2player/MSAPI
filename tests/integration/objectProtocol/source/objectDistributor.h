@@ -19,6 +19,7 @@
 #ifndef MSAPI_INTEGRATION_TEST_OBJECT_DISTRIBUTOR_H
 #define MSAPI_INTEGRATION_TEST_OBJECT_DISTRIBUTOR_H
 
+#include "../../../../library/source/help/typeSignature.inl"
 #include "../../../../library/source/protocol/object.inl"
 #include "../../../../library/source/server/server.inl"
 #include "../../../../library/source/test/actionsCounter.inl"
@@ -83,7 +84,7 @@ private:
 	std::function<bool(const MSAPI::Protocol::Object::FilterBase* filter, const InstrumentStructure& instrument)>
 		m_predicateForInstrument
 		= [](const MSAPI::Protocol::Object::FilterBase* filter, const InstrumentStructure& instrument) {
-			  if (filter->GetFilterObjectHash() == typeid(FilterStructure).hash_code()) {
+			  if (filter->GetFilterObjectHash() == MSAPI::TypeSignature<FilterStructure>::GetHash()) {
 				  for (const auto& filter :
 					  reinterpret_cast<const MSAPI::Protocol::Object::Filter<FilterStructure>*>(filter)->GetObjects()) {
 
@@ -101,7 +102,7 @@ private:
 
 	std::function<bool(const MSAPI::Protocol::Object::FilterBase* filter, const OrderStructure& order)>
 		m_predicateForOrder = [](const MSAPI::Protocol::Object::FilterBase* filter, const OrderStructure& order) {
-			if (filter->GetFilterObjectHash() == typeid(FilterStructure).hash_code()) {
+			if (filter->GetFilterObjectHash() == MSAPI::TypeSignature<FilterStructure>::GetHash()) {
 				for (const auto& filter :
 					reinterpret_cast<const MSAPI::Protocol::Object::Filter<FilterStructure>*>(filter)->GetObjects()) {
 

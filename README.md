@@ -20,7 +20,7 @@ make -j"$(nproc)" MSAPI_BUILD_PROFILE=Release library
 ```
 
 - ***Build system:*** GNU Make
-- ***Compiler:*** GCC 16.2.1+
+- ***Compiler:*** GCC 17.0.0+
 - ***Runtime:*** Linux (POSIX threads, Linux sockets)
 - Pure C++ standard library
 
@@ -53,12 +53,13 @@ See the [Building](#-building) section below for additional information.
 - [**Table:**](library/source/help/table.h) Data structure.
 - [**Lock:**](library/source/help/lock.inl) Mutexes and atomic locks to manage concurrency.
 - [**IO:**](library/source/help/io.inl) Filesystem I/O utilities.
-- [**Helper:**](library/source/help/helper.h) Miscellaneous utilities for common tasks.
+- [**Helper:**](library/source/help/helper.inl) Miscellaneous utilities for common tasks.
 - [**Meta:**](library/source/help/meta.inl) Static enum translation, type helpers, and compile-time utilities.
 - [**SHA256:**](library/source/help/sha256.inl) SHA-256 hashing implementation.
 - [**SHA1:**](library/source/help/sha1.inl) SHA-1 hashing implementation.
 - [**Static string:**](library/source/help/basicSString.inl) Functional static string container with explicit null termination.
 - [**Persistence:**](library/source/help/persistence.inl) Functional abstractions to keep containers persisted in binary format on disk.
+- [**Type signature:**](library/source/help/typeSignature.inl) Builds compile-time type signatures for hashing.
 
 ### [Testing Framework](library/source/test/)
 

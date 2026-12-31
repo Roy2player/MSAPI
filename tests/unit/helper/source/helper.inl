@@ -19,7 +19,7 @@
 #ifndef MSAPI_UNIT_TEST_HELPER_INL
 #define MSAPI_UNIT_TEST_HELPER_INL
 
-#include "../../../../library/source/help/helper.h"
+#include "../../../../library/source/help/helper.inl"
 #include "../../../../library/source/test/test.inl"
 
 namespace MSAPI {
@@ -48,8 +48,25 @@ FORCE_INLINE [[nodiscard]] bool Helper()
 	static_assert(MSAPI::Helper::caseSensitive, "caseSensitive should be true");
 	static_assert(!MSAPI::Helper::caseInsensitive, "caseInsensitive should be false");
 
+	// RFC 9923 reference values for 64-bit FNV-1a.
+	static_assert(MSAPI::Helper::StringHash64Uint("") == 0xcbf29ce484222325ULL);
+	static_assert(MSAPI::Helper::StringHash64Uint("a") == 0xaf63dc4c8601ec8cULL);
+	static_assert(MSAPI::Helper::StringHash64Uint("foobar") == 0x85944171f73967e8ULL);
+
 	LOG_INFO("MSAPI UNIT TEST Helper");
 	MSAPI::Test::Test t;
+
+	{
+		const std::string signature{ "InstrumentStructure_120" };
+		RETURN_IF_FALSE(t.Assert(MSAPI::Helper::StringHash64Uint(signature), uint64_t{ 0x01225bb33aeddf57 },
+			"StringHash64Uint hashes a type signature"));
+
+		const std::string_view withNull{ "a\0b!", 3 };
+		RETURN_IF_FALSE(t.Assert(MSAPI::Helper::StringHash64Uint(withNull), uint64_t{ 0xe5d29919042666b2 },
+			"StringHash64Uint includes embedded nulls and stops at the end of the view"));
+		RETURN_IF_FALSE(t.Assert(MSAPI::Helper::StringHash64Uint("\x80\xff"), uint64_t{ 0x09e5c907b65d72e0 },
+			"StringHash64Uint treats each byte as unsigned"));
+	}
 
 	{
 		const auto compareFloats{ [&t]<typename T> [[nodiscard]] (const T a, const T b, const int expected) {

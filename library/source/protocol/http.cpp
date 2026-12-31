@@ -17,7 +17,7 @@
  */
 
 #include "http.h"
-#include "../help/helper.h"
+#include "../help/helper.inl"
 #include "../help/io.inl"
 #include "../help/log.inl"
 #include "../help/sha1.inl"

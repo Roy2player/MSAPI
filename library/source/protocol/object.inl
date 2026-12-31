@@ -43,9 +43,11 @@
  * lock and wait for distribution to finish. This prioritizes distribution throughput and a stable recipient set over
  * fast stream registration and removal.
  *
+ * @note Peers identify objects, filters and stream state responses by their 64-bit type signature hashes. Both peers
+ * must use the same signature format and matching layouts.
+ *
  * @todo Filters can be || and &&.
  * @todo Allow number of different filters.
- * @todo typeid.hash_code() should be replaced with custom hash function.
  * @todo Objects are transferred in native byte order and layout of the machine, so the protocol works only between
  * machines with the same endianness. Endianness of both sides must be verified, e.g. on connection hello, otherwise the
  * protocol must not be used.
@@ -61,6 +63,7 @@
 
 #include "../help/autoClearPtr.inl"
 #include "../help/log.inl"
+#include "../help/typeSignature.inl"
 #include "../server/application.h"
 #include "../server/connection.inl"
 #include "../server/recvBuffer.inl"
@@ -756,7 +759,6 @@ template <typename FObject>
 	requires std::is_class_v<FObject>
 class Filter : public FilterBase {
 private:
-	const static inline uint64_t m_filterObjecthash{ typeid(FObject).hash_code() };
 	std::vector<FObject> m_objects;
 
 public:
@@ -1893,7 +1895,7 @@ FORCE_INLINE [[nodiscard]] bool IHandlerBase::Collect(
 	const auto receivedObjectHash{ data.GetObjectHash() };
 
 	if (stream == nullptr) {
-		if (receivedObjectHash != typeid(StreamStateResponse).hash_code()) [[unlikely]] {
+		if (receivedObjectHash != TypeSignature<StreamStateResponse>::GetHash()) [[unlikely]] {
 			// (1) Drop unread payload to keep the connection byte stream in sync
 			(void)recvBuffer.RecvTrunc(data.GetBufferSize() - sizeof(Data));
 			LOG_PROTOCOL("Drop object with hash: {} for unactive stream id: {}, connection id: {}", receivedObjectHash,
@@ -1946,7 +1948,7 @@ FORCE_INLINE [[nodiscard]] bool IHandlerBase::Collect(
 		return true;
 	}
 
-	if (receivedObjectHash != typeid(StreamStateResponse).hash_code()) [[unlikely]] {
+	if (receivedObjectHash != TypeSignature<StreamStateResponse>::GetHash()) [[unlikely]] {
 		// (1)
 		(void)recvBuffer.RecvTrunc(data.GetBufferSize() - sizeof(Data));
 		LOG_ERROR("Drop object with unknown hash: {}, stream id: {}, connection id: {}", receivedObjectHash, streamId,
@@ -2078,7 +2080,7 @@ template <typename FObject>
 	requires std::is_class_v<FObject>
 FORCE_INLINE [[nodiscard]] uint64_t Filter<FObject>::GetFilterObjectHash() const noexcept
 {
-	return m_filterObjecthash;
+	return TypeSignature<FObject>::GetHash();
 }
 
 template <typename FObject>
@@ -2090,7 +2092,7 @@ FORCE_INLINE [[nodiscard]] std::string Filter<FObject>::ToString() const noexcep
 					   "\n\tfilter size        : {}"
 					   "\n\t                   : {}"
 					   "\n}}",
-		m_filterObjecthash, m_objects.size(), FilterBase::ToString());
+		TypeSignature<FObject>::GetHash(), m_objects.size(), FilterBase::ToString());
 }
 
 /*---------------------------------------------------------------------------------
@@ -2100,7 +2102,7 @@ Stream
 template <typename Object, typename FObject>
 	requires std::is_class_v<Object> && std::is_class_v<FObject>
 FORCE_INLINE [[nodiscard]] Stream<Object, FObject>::Stream(IHandler<Object>& handler) noexcept
-	: StreamBase{ typeid(Object).hash_code() }
+	: StreamBase{ TypeSignature<Object>::GetHash() }
 	, m_handler{ handler }
 {
 }
@@ -2178,7 +2180,7 @@ FORCE_INLINE [[nodiscard]] bool Stream<Object, FObject>::SetFilter(FO&& filter) 
 
 	auto& filterValue{ (m_filter = std::forward<FO>(filter)).value() };
 	// Friendship access
-	filterValue.SetStreamObjectHash(typeid(Object).hash_code());
+	filterValue.SetStreamObjectHash(TypeSignature<Object>::GetHash());
 	filterValue.SetTotalFilterSize(filterValue.GetObjects().size());
 
 	LOG_PROTOCOL("Client sets: {} for stream id: {}", filterValue.ToString(), streamId);
@@ -2222,13 +2224,13 @@ FORCE_INLINE [[nodiscard]] bool Stream<Object, FObject>::Open(const Type type) n
 
 	auto& connection{ m_connectionData->GetConnection() };
 
-	if (!Send(connection, { streamId, typeid(Filter<FObject>).hash_code(), sizeof(FilterBase) },
+	if (!Send(connection, { streamId, TypeSignature<Filter<FObject>>::GetHash(), sizeof(FilterBase) },
 			static_cast<const FilterBase*>(&filterValue))) [[unlikely]] {
 		m_state = State::Failed;
 		return false;
 	}
 
-	const Data data{ streamId, typeid(FObject).hash_code(), sizeof(FObject) };
+	const Data data{ streamId, TypeSignature<FObject>::GetHash(), sizeof(FObject) };
 	for (const auto& filterObject : filterValue.GetObjects()) {
 		if (!Send(connection, data, &filterObject)) [[unlikely]] {
 			m_state = State::Failed;
@@ -2269,7 +2271,7 @@ FORCE_INLINE void Stream<Object, FObject>::Close() noexcept
 
 	StreamStateResponse state{ State::Closed, Issue::Empty };
 	(void)Send(m_connectionData->GetConnection(),
-		{ oldId, typeid(StreamStateResponse).hash_code(), sizeof(StreamStateResponse) }, &state);
+		{ oldId, TypeSignature<StreamStateResponse>::GetHash(), sizeof(StreamStateResponse) }, &state);
 
 	const auto connectionId{ m_connectionData->GetConnectionId() };
 	StreamConnectionId oldKey{ oldId, connectionId };
@@ -2392,14 +2394,14 @@ FORCE_INLINE [[nodiscard]] Issue Distributor<FObjects...>::StreamData::SetFilter
 {
 	auto* const filterPtr{ std::get_if<Filter<FObject>>(&m_filter) };
 	if (filterPtr == nullptr) [[unlikely]] {
-		if (m_filterObjectHash != typeid(FObject).hash_code()) [[unlikely]] {
+		if (m_filterObjectHash != TypeSignature<FObject>::GetHash()) [[unlikely]] {
 			LOG_ERROR("Filter object hash: {} is not set for stream id: {} as it is different from expected hash: {}",
-				typeid(FObject).hash_code(), m_streamId, m_filterObjectHash);
+				TypeSignature<FObject>::GetHash(), m_streamId, m_filterObjectHash);
 			return Issue::FilterObjectHashMismatch;
 		}
 
-		LOG_ERROR("Filter to be updated with object hash: {} is not found. Stream id: {} ", typeid(FObject).hash_code(),
-			m_streamId);
+		LOG_ERROR("Filter to be updated with object hash: {} is not found. Stream id: {} ",
+			TypeSignature<FObject>::GetHash(), m_streamId);
 		return Issue::FilterNotFound;
 	}
 
@@ -2541,7 +2543,7 @@ FORCE_INLINE void Distributor<FObjects...>::Stop() noexcept
 		LOG_PROTOCOL(
 			"Distributor starts removing information about {} stream(s)", m_streamConnectionIdToStreamData.size());
 		const StreamStateResponse state{ State::Failed, Issue::DistributorStopped };
-		const auto hash{ typeid(StreamStateResponse).hash_code() };
+		constexpr auto hash{ TypeSignature<StreamStateResponse>::GetHash() };
 		const auto size{ sizeof(StreamStateResponse) };
 
 		std::shared_ptr<StreamData> streamData;
@@ -2645,7 +2647,7 @@ FORCE_INLINE void Distributor<FObjects...>::StreamExternalAction(
 		}
 
 		(void)Send(streamData->GetConnection(),
-			Data{ streamId, typeid(StreamStateResponse).hash_code(), sizeof(StreamStateResponse) }, &state);
+			Data{ streamId, TypeSignature<StreamStateResponse>::GetHash(), sizeof(StreamStateResponse) }, &state);
 
 		// Locks inside
 		streamData->GetStreams().RemoveStream(streamConnectionId);
@@ -2678,9 +2680,9 @@ FORCE_INLINE void Distributor<FObjects...>::Collect(
 	LOG_PROTOCOL("Collect {}, stream id: {}, connection id: {}", data.ToString(), streamId, connectionId);
 
 	const auto dataHash{ data.GetObjectHash() };
-	if (typeid(Filter<FObject>).hash_code() == dataHash) {
+	if (TypeSignature<Filter<FObject>>::GetHash() == dataHash) {
 		const FilterBase* const filter{ reinterpret_cast<const FilterBase*>(object) };
-		const auto filterObjectHash{ typeid(FObject).hash_code() };
+		constexpr auto filterObjectHash{ TypeSignature<FObject>::GetHash() };
 		const auto streamObjectHash{ filter->GetStreamObjectHash() };
 
 		std::shared_ptr<Streams> streams;
@@ -2717,7 +2719,7 @@ FORCE_INLINE void Distributor<FObjects...>::Collect(
 				LOG_ERROR("Stream id: {} is already opened for connection id: {}", streamId, connectionId);
 
 				const StreamStateResponse response{ State::Failed, Issue::StreamIsAlreadyOpened };
-				const Data dataResponse{ streamId, typeid(StreamStateResponse).hash_code(),
+				const Data dataResponse{ streamId, TypeSignature<StreamStateResponse>::GetHash(),
 					sizeof(StreamStateResponse) };
 
 				(void)Send(result.first->second->GetConnection(), dataResponse, &response);
@@ -2745,7 +2747,7 @@ FORCE_INLINE void Distributor<FObjects...>::Collect(
 		}
 
 		StreamStateResponse response{ State::Opened, Issue::Empty };
-		const Data dataResponse{ streamId, typeid(StreamStateResponse).hash_code(), sizeof(StreamStateResponse) };
+		const Data dataResponse{ streamId, TypeSignature<StreamStateResponse>::GetHash(), sizeof(StreamStateResponse) };
 
 		auto& connection{ connectionData->GetConnection() };
 
@@ -2783,13 +2785,13 @@ FORCE_INLINE void Distributor<FObjects...>::Collect(
 		LOG_ERROR("Have not stream data for stream id: {}, connection id: {}", streamId, connectionId);
 
 		const StreamStateResponse response{ State::Failed, Issue::StreamDoesNotExist };
-		const Data dataResponse{ streamId, typeid(StreamStateResponse).hash_code(), sizeof(StreamStateResponse) };
+		const Data dataResponse{ streamId, TypeSignature<StreamStateResponse>::GetHash(), sizeof(StreamStateResponse) };
 
 		(void)Send(connectionData->GetConnection(), dataResponse, &response);
 		return;
 	}
 
-	if (typeid(FObject).hash_code() == dataHash) [[likely]] {
+	if (TypeSignature<FObject>::GetHash() == dataHash) [[likely]] {
 		Streams* streams [[indeterminate]];
 		Issue issue [[indeterminate]];
 		bool isActive [[indeterminate]];
@@ -2810,7 +2812,8 @@ FORCE_INLINE void Distributor<FObjects...>::Collect(
 			}
 
 			const StreamStateResponse response{ State::Failed, issue };
-			const Data dataResponse{ streamId, typeid(StreamStateResponse).hash_code(), sizeof(StreamStateResponse) };
+			const Data dataResponse{ streamId, TypeSignature<StreamStateResponse>::GetHash(),
+				sizeof(StreamStateResponse) };
 
 			(void)Send(connectionData->GetConnection(), dataResponse, &response);
 			return;
@@ -2820,7 +2823,8 @@ FORCE_INLINE void Distributor<FObjects...>::Collect(
 			LOG_PROTOCOL("Got last filter object and open stream id: {}, connection id: {}", streamId, connectionId);
 
 			StreamStateResponse response{ State::Opened, Issue::Empty };
-			const Data dataResponse{ streamId, typeid(StreamStateResponse).hash_code(), sizeof(StreamStateResponse) };
+			const Data dataResponse{ streamId, TypeSignature<StreamStateResponse>::GetHash(),
+				sizeof(StreamStateResponse) };
 
 			if (!Send(connectionData->GetConnection(), dataResponse, &response)) [[unlikely]] {
 				// Locks inside
@@ -2880,7 +2884,7 @@ FORCE_INLINE void Distributor<FObjects...>::Collect(
 	}
 
 	const StreamStateResponse response{ State::Failed, Issue::UnknownHash };
-	const Data dataResponse{ streamId, typeid(StreamStateResponse).hash_code(), sizeof(StreamStateResponse) };
+	const Data dataResponse{ streamId, TypeSignature<StreamStateResponse>::GetHash(), sizeof(StreamStateResponse) };
 
 	(void)Send(connectionData->GetConnection(), dataResponse, &response);
 }
@@ -2929,7 +2933,7 @@ FORCE_INLINE [[nodiscard]] bool Distributor<FObjects...>::SendObjectsToStream(St
 		return false;
 	}
 
-	const Data data{ streamData.GetStreamId(), typeid(Object).hash_code(), sizeof(Object) };
+	const Data data{ streamData.GetStreamId(), TypeSignature<Object>::GetHash(), sizeof(Object) };
 	LOG_PROTOCOL("Try to send {} objects to stream id: {} connection id: {}", objectsSize, data.GetStreamId(),
 		connection.GetId());
 
@@ -2988,7 +2992,7 @@ FORCE_INLINE void Distributor<FObjects...>::SendNewObject(
 	const Object& object, const std::function<bool(const FilterBase* filter, const Object& object)> filterPredicate)
 {
 	std::shared_ptr<Streams> streams;
-	const auto objectHash{ typeid(Object).hash_code() };
+	constexpr auto objectHash{ TypeSignature<Object>::GetHash() };
 	{
 		const Lock::AtomicRW::Guard<Lock::READ> _{ m_streamObjectHashToStreamsLock };
 		const auto it{ m_streamObjectHashToStreams.find(objectHash) };
@@ -3071,7 +3075,7 @@ FORCE_INLINE [[nodiscard]] bool Distributor<FObjects...>::SendObjectToStreamImpl
 	LOG_PROTOCOL("Try to send object to stream id: {} connection id: {}", streamData.GetStreamId(), connection.GetId());
 
 	if (filter->GetTotalFilterSize() == 0) {
-		if (!Send(connection, { streamData.GetStreamId(), typeid(Object).hash_code(), sizeof(Object) }, &object))
+		if (!Send(connection, { streamData.GetStreamId(), TypeSignature<Object>::GetHash(), sizeof(Object) }, &object))
 			[[unlikely]] {
 
 			if constexpr (CleanupPolicy == CLEANUP_INSIDE) {
@@ -3092,7 +3096,7 @@ FORCE_INLINE [[nodiscard]] bool Distributor<FObjects...>::SendObjectToStreamImpl
 	}
 
 	if (filterPredicate(filter, object)
-		&& !Send(connection, { streamData.GetStreamId(), typeid(Object).hash_code(), sizeof(Object) }, &object))
+		&& !Send(connection, { streamData.GetStreamId(), TypeSignature<Object>::GetHash(), sizeof(Object) }, &object))
 		[[unlikely]] {
 
 		if constexpr (CleanupPolicy == CLEANUP_INSIDE) {

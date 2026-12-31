@@ -20,6 +20,7 @@
 #define MSAPI_SERVER_INL
 
 #include "../help/autoClearPtr.inl"
+#include "../help/helper.inl"
 #include "../help/lock.inl"
 #include "application.h"
 #include "connection.inl"
@@ -1559,10 +1560,11 @@ FORCE_INLINE [[nodiscard]] bool Server::RegisterConnectionFromIp(const uint64_t 
 
 FORCE_INLINE void Server::UnregisterConnectionFromIp(const uint64_t id, const std::string_view ip) noexcept
 {
+	const auto ipHash{ Helper::StringHash64Uint(ip) };
 	std::shared_ptr<IpLimits> ipLimits;
 	{
 		const Lock::AtomicRW::Guard<Lock::READ> _{ m_ipToLimitsRWLock };
-		const auto it{ m_ipToLimits.find(std::hash<std::string_view>{}(ip)) };
+		const auto it{ m_ipToLimits.find(ipHash) };
 		if (it != m_ipToLimits.end()) [[likely]] {
 			ipLimits = it->second;
 		}

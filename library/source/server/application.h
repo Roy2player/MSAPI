@@ -19,7 +19,7 @@
 #ifndef MSAPI_APPLICATION_H
 #define MSAPI_APPLICATION_H
 
-#include "../help/helper.h"
+#include "../help/helper.inl"
 #include "../help/json.h"
 #include "../protocol/standard.h"
 #include "connection.inl"

@@ -263,11 +263,15 @@ public:
 	FORCE_INLINE [[nodiscard]] std::basic_string_view<Type> Get() const noexcept;
 
 	/**************************
-	 * @return Hash of meaningful data.
+	 * @brief Hashes the occupied bytes, including embedded nulls.
+	 *
+	 * @note Wide strings use the native width and byte order of wchar_t.
+	 *
+	 * @return The 64-bit FNV-1a hash.
 	 *
 	 * @test Yes.
 	 */
-	FORCE_INLINE [[nodiscard]] size_t Hash() const noexcept;
+	FORCE_INLINE [[nodiscard]] uint64_t Hash() const noexcept;
 
 	/**************************
 	 * @return The maximum length.
@@ -279,6 +283,13 @@ public:
 
 template <size_t Capacity> using SString = BasicSString<char, Capacity>;
 template <size_t Capacity> using WSString = BasicSString<wchar_t, Capacity>;
+
+} // namespace MSAPI
+
+// GetStringIp needs the SString alias above. Hash uses Helper::StringHash64Uint.
+#include "helper.inl"
+
+namespace MSAPI {
 
 /*---------------------------------------------------------------------------------
 Definitions
@@ -460,9 +471,10 @@ FORCE_INLINE [[nodiscard]] std::basic_string_view<Type> BasicSString<Type, Capac
 
 template <typename Type, size_t Capacity>
 	requires BasicSStringConcept<Type, Capacity>
-FORCE_INLINE [[nodiscard]] size_t BasicSString<Type, Capacity>::Hash() const noexcept
+FORCE_INLINE [[nodiscard]] uint64_t BasicSString<Type, Capacity>::Hash() const noexcept
 {
-	return std::hash<std::basic_string_view<Type>>{}(Get());
+	const std::string_view bytes{ reinterpret_cast<const char*>(m_buffer.data()), m_size * sizeof(Type) };
+	return Helper::StringHash64Uint(bytes);
 }
 
 template <typename Type, size_t Capacity>

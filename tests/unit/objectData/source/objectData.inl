@@ -19,6 +19,7 @@
 #ifndef MSAPI_UNIT_TEST_OBJECT_DATA_INL
 #define MSAPI_UNIT_TEST_OBJECT_DATA_INL
 
+#include "../../../../library/source/help/typeSignature.inl"
 #include "../../../../library/source/protocol/object.inl"
 #include "../../../../library/source/test/test.inl"
 
@@ -153,6 +154,9 @@ FORCE_INLINE [[nodiscard]] bool ObjectData()
 		TestStruct object2{ 441 };
 
 		MSAPI::Protocol::Object::Filter<TestStruct> filter2{ std::move(filter) };
+		constexpr auto filterHash{ MSAPI::TypeSignature<TestStruct>::GetHash() };
+		static_assert(filterHash != MSAPI::TypeSignature<MSAPI::Protocol::Object::Filter<TestStruct>>::GetHash());
+		RETURN_IF_FALSE(t.Assert(filter2.GetFilterObjectHash(), filterHash, "Filter identifies its object type"));
 		RETURN_IF_FALSE(t.Assert(filter2.SetObject(object1), 1, "Expected number of objects"));
 		RETURN_IF_FALSE(t.Assert(filter2.SetObject(object2), 2, "Expected number of objects"));
 
@@ -163,7 +167,7 @@ FORCE_INLINE [[nodiscard]] bool ObjectData()
 		RETURN_IF_FALSE(t.Assert(filter2.ToString(),
 			"Filter special:\n{"
 			"\n\tfilter object hash : "
-				+ _S(typeid(TestStruct).hash_code())
+				+ _S(filterHash)
 				+ "\n\tfilter size        : 2"
 				  "\n\t                   : Filter base:\n{"
 				  "\n\ttype               : Undefined"
@@ -202,7 +206,7 @@ FORCE_INLINE [[nodiscard]] bool ObjectData()
 
 	CustomObject first{ 1, 2, 3.369, 9009008001 };
 
-	const auto hashCode{ typeid(CustomObject).hash_code() };
+	constexpr auto hashCode{ MSAPI::TypeSignature<CustomObject>::GetHash() };
 	constexpr auto objectSize{ sizeof(CustomObject) };
 
 	MSAPI::Protocol::Object::Data data{ 1, hashCode, objectSize };

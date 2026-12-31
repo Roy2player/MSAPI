@@ -27,6 +27,7 @@
 #define MSAPI_PROTOCOL_HTTP_H
 
 #include "../help/log.inl"
+#include "../help/typeSignature.inl"
 #include "../server/recvBuffer.inl"
 #include "webSocket.inl"
 #include <iostream>
@@ -1155,7 +1156,7 @@ private:
 	}
 
 #define MSAPI_HANDLER_WEBSOCKET_PRESET                                                                                 \
-	if (recvBuffer.GetDataType() == typeid(MSAPI::Protocol::WebSocket::Data).hash_code()) {                            \
+	if (recvBuffer.GetDataType() == MSAPI::TypeSignature<MSAPI::Protocol::WebSocket::Data>::GetHash()) {               \
 		MSAPI::Protocol::WebSocket::IHandler::Collect(                                                                 \
 			recvBuffer.GetConnectionData(), MSAPI::Protocol::WebSocket::Data{ recvBuffer });                           \
 		return;                                                                                                        \
@@ -1170,7 +1171,7 @@ private:
 					return;                                                                                            \
 				}                                                                                                      \
 				recvBuffer.SetToProcessSize(2);                                                                        \
-				recvBuffer.SetDataType(typeid(MSAPI::Protocol::WebSocket::Data).hash_code());                          \
+				recvBuffer.SetDataType(MSAPI::TypeSignature<MSAPI::Protocol::WebSocket::Data>::GetHash());             \
 				return;                                                                                                \
 			}                                                                                                          \
 			LOG_PROTOCOL("Application is not running. {}", http.ToString());                                           \
@@ -1181,7 +1182,7 @@ private:
 			if (MSAPI::Application::IsRunning()) {                                                                     \
 				LOG_PROTOCOL(http.ToString());                                                                         \
 				recvBuffer.SetToProcessSize(2);                                                                        \
-				recvBuffer.SetDataType(typeid(MSAPI::Protocol::WebSocket::Data).hash_code());                          \
+				recvBuffer.SetDataType(MSAPI::TypeSignature<MSAPI::Protocol::WebSocket::Data>::GetHash());             \
 				return;                                                                                                \
 			}                                                                                                          \
 			LOG_PROTOCOL("Application is not running. {}", http.ToString());                                           \

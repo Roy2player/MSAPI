@@ -19,7 +19,7 @@
 #ifndef MSAPI_TEST_INL
 #define MSAPI_TEST_INL
 
-#include "../help/helper.h"
+#include "../help/helper.inl"
 #include "../help/lock.inl"
 #include "../help/log.inl"
 #include "../help/table.h"
