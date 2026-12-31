@@ -45,8 +45,8 @@ Declarations
  * members, and stops at pointers and references. Sizes and alignments use bytes. Each offset counts bits from
  * the start of the enclosing type. A change to a library's private representation can change the signature.
  *
- * @tparam T Complete object type with named classes, enums and scopes. Members may include anonymous unions.
- * Constant template arguments must be integers or enums.
+ * @tparam T Complete object type with named classes, enums and scopes. Function-local types are unsupported anywhere
+ * in the signature. Members may include anonymous unions. Constant template arguments must be integers or enums.
  *
  * @concurrency No.
  */
@@ -251,6 +251,11 @@ FORCE_INLINE consteval void TypeSignature<T>::AppendIdentity(std::string& result
 		constexpr auto name{ GetFundamentalName(info) };
 		static_assert(!name.empty(), "Unsupported fundamental type in TypeSignature");
 		result += name;
+	}
+	else if constexpr (std::meta::is_function(info) || std::meta::is_function_template(info)) {
+		// Even a full overload signature cannot distinguish same-named types in separate blocks of one function.
+		static_assert(false,
+			"TypeSignature does not support function-local types. Declare the type at namespace or class scope.");
 	}
 	else if constexpr (std::meta::has_template_arguments(info)) {
 		AppendIdentity<std::meta::template_of(info)>(result);

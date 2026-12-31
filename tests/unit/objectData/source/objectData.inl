@@ -34,6 +34,79 @@ Declarations
 ---------------------------------------------------------------------------------*/
 
 /**************************
+ * @brief Identifies a filter value independently of the filter container.
+ *
+ * @concurrency No.
+ */
+class FilterObject {
+private:
+	uint16_t m_value;
+
+public:
+	/**************************
+	 * @brief Stores the filter value.
+	 *
+	 * @param value Value to store.
+	 *
+	 * @test Yes.
+	 */
+	FORCE_INLINE explicit FilterObject(uint16_t value) noexcept;
+
+	FORCE_INLINE FilterObject(const FilterObject&) noexcept = default;
+	FORCE_INLINE FilterObject(FilterObject&&) noexcept = default;
+	FORCE_INLINE FilterObject& operator=(const FilterObject&) noexcept = default;
+	FORCE_INLINE FilterObject& operator=(FilterObject&&) noexcept = default;
+
+	FORCE_INLINE [[nodiscard]] bool operator==(const FilterObject&) const noexcept = default;
+};
+
+/**************************
+ * @brief Supplies a payload with different field sizes for object protocol round trips.
+ *
+ * @concurrency No.
+ */
+class CustomObject {
+private:
+	int32_t m_param1;
+	uint32_t m_param2;
+	double m_param3;
+	uint64_t m_param4;
+
+public:
+	/**************************
+	 * @brief Initializes the fields of the test payload.
+	 *
+	 * @param param1 Signed value.
+	 * @param param2 Unsigned value.
+	 * @param param3 Floating-point value.
+	 * @param param4 Wide unsigned value.
+	 *
+	 * @test Yes.
+	 */
+	FORCE_INLINE explicit CustomObject(int32_t param1, uint32_t param2, double param3, uint64_t param4) noexcept;
+
+	FORCE_INLINE CustomObject(const CustomObject&) noexcept = default;
+	FORCE_INLINE CustomObject(CustomObject&&) noexcept = default;
+	FORCE_INLINE CustomObject& operator=(const CustomObject&) noexcept = default;
+	FORCE_INLINE CustomObject& operator=(CustomObject&&) noexcept = default;
+
+	/**************************
+	 * @brief Checks each unpacked field against its original value.
+	 *
+	 * @param a Unpacked payload.
+	 * @param b Original payload.
+	 * @param t Test that records the assertions.
+	 *
+	 * @locking Is not required.
+	 *
+	 * @return True if all fields match.
+	 *
+	 * @test Yes.
+	 */
+	FORCE_INLINE [[nodiscard]] static bool AreEqual(const CustomObject& a, const CustomObject& b, MSAPI::Test::Test& t);
+};
+
+/**************************
  * @brief Unit test for ObjectData.
  *
  * @return True if all tests passed and false if something went wrong.
@@ -42,6 +115,42 @@ FORCE_INLINE [[nodiscard]] bool ObjectData();
 
 /*---------------------------------------------------------------------------------
 Definitions
+---------------------------------------------------------------------------------*/
+
+/*---------------------------------------------------------------------------------
+FilterObject
+---------------------------------------------------------------------------------*/
+
+FORCE_INLINE FilterObject::FilterObject(const uint16_t value) noexcept
+	: m_value{ value }
+{
+}
+
+/*---------------------------------------------------------------------------------
+CustomObject
+---------------------------------------------------------------------------------*/
+
+FORCE_INLINE CustomObject::CustomObject(
+	const int32_t param1, const uint32_t param2, const double param3, const uint64_t param4) noexcept
+	: m_param1{ param1 }
+	, m_param2{ param2 }
+	, m_param3{ param3 }
+	, m_param4{ param4 }
+{
+}
+
+FORCE_INLINE [[nodiscard]] bool CustomObject::AreEqual(
+	const CustomObject& a, const CustomObject& b, MSAPI::Test::Test& t)
+{
+	RETURN_IF_FALSE(t.Assert(a.m_param1, b.m_param1, "CustomObject param1"));
+	RETURN_IF_FALSE(t.Assert(a.m_param2, b.m_param2, "CustomObject param2"));
+	RETURN_IF_FALSE(t.Assert(Helper::FloatEqual(a.m_param3, b.m_param3), true, "CustomObject param3"));
+	RETURN_IF_FALSE(t.Assert(a.m_param4, b.m_param4, "CustomObject param4"));
+	return true;
+}
+
+/*---------------------------------------------------------------------------------
+Free
 ---------------------------------------------------------------------------------*/
 
 FORCE_INLINE [[nodiscard]] bool ObjectData()
@@ -144,18 +253,12 @@ FORCE_INLINE [[nodiscard]] bool ObjectData()
 	{
 		MSAPI::Protocol::Object::FilterBase filter;
 
-		struct TestStruct {
-			uint16_t field{};
+		FilterObject object1{ 11 };
+		FilterObject object2{ 441 };
 
-			FORCE_INLINE [[nodiscard]] bool operator==(const TestStruct&) const noexcept = default;
-		};
-
-		TestStruct object1{ 11 };
-		TestStruct object2{ 441 };
-
-		MSAPI::Protocol::Object::Filter<TestStruct> filter2{ std::move(filter) };
-		constexpr auto filterHash{ MSAPI::TypeSignature<TestStruct>::GetHash() };
-		static_assert(filterHash != MSAPI::TypeSignature<MSAPI::Protocol::Object::Filter<TestStruct>>::GetHash());
+		MSAPI::Protocol::Object::Filter<FilterObject> filter2{ std::move(filter) };
+		constexpr auto filterHash{ MSAPI::TypeSignature<FilterObject>::GetHash() };
+		static_assert(filterHash != MSAPI::TypeSignature<MSAPI::Protocol::Object::Filter<FilterObject>>::GetHash());
 		RETURN_IF_FALSE(t.Assert(filter2.GetFilterObjectHash(), filterHash, "Filter identifies its object type"));
 		RETURN_IF_FALSE(t.Assert(filter2.SetObject(object1), 1, "Expected number of objects"));
 		RETURN_IF_FALSE(t.Assert(filter2.SetObject(object2), 2, "Expected number of objects"));
@@ -176,33 +279,6 @@ FORCE_INLINE [[nodiscard]] bool ObjectData()
 				  "\n}\n}",
 			"Filter to string is expected"));
 	}
-
-	struct CustomObject {
-	private:
-		int m_param1;
-		uint m_param2;
-		double m_param3;
-		uint64_t m_param4;
-
-	public:
-		CustomObject();
-		CustomObject(const int param1, const uint param2, const double param3, const uint64_t param4)
-			: m_param1(param1)
-			, m_param2(param2)
-			, m_param3(param3)
-			, m_param4(param4)
-		{
-		}
-
-		[[nodiscard]] static bool AreEqual(const CustomObject& a, const CustomObject& b, MSAPI::Test::Test& t)
-		{
-			RETURN_IF_FALSE(t.Assert(a.m_param1, b.m_param1, "CustomObject param1"));
-			RETURN_IF_FALSE(t.Assert(a.m_param2, b.m_param2, "CustomObject param2"));
-			RETURN_IF_FALSE(t.Assert(Helper::FloatEqual(a.m_param3, b.m_param3), true, "CustomObject param3"));
-			RETURN_IF_FALSE(t.Assert(a.m_param4, b.m_param4, "CustomObject param4"));
-			return true;
-		}
-	};
 
 	CustomObject first{ 1, 2, 3.369, 9009008001 };
 
